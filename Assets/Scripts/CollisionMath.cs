@@ -21,6 +21,24 @@ namespace Zone04
             return enter<=exit;
         }
 
+        public static bool RicochetRoll(float roll) => roll < .05f;
+
+        public static void Reflect(float vx,float vy,float nx,float ny,out float rx,out float ry)
+        {
+            float normalLength=(float)Math.Sqrt(nx*nx+ny*ny);
+            if(normalLength<1e-6f)
+            {
+                rx=-vx;
+                ry=-vy;
+                return;
+            }
+            nx/=normalLength;
+            ny/=normalLength;
+            float along=Math.Min(0,vx*nx+vy*ny);
+            rx=vx-2*along*nx;
+            ry=vy-2*along*ny;
+        }
+
         public static float Circle(float x,float y,float dx,float dy,float radius)
         {
             float c=x*x+y*y-radius*radius;

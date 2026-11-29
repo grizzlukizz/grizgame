@@ -23,6 +23,7 @@ namespace Zone04
             public Vector2 Position, Velocity;
             public float Life, Damage;
             public bool Acid;
+            public Enemy DeflectedBy;
         }
 
         private sealed class Supply
@@ -380,7 +381,21 @@ namespace Zone04
             for(int i=shots.Count-1;i>=0;i--)
             {
                 Projectile shot=shots[i];
-                float travel=Mathf.Min(dt,shot.Life);
+                if(!AdvanceShot(shot,dt))
+                {
+                    Destroy(shot.Model.gameObject);
+                    shots.RemoveAt(i);
+                }
+                if(state==ScreenState.Defeat) return;
+            }
+        }
+
+        private bool AdvanceShot(Projectile shot,float dt)
+        {
+            float left=dt;
+            while(left>1e-6f && shot.Life>0)
+            {
+                float travel=Mathf.Min(left,shot.Life);
                 Vector2 delta=shot.Velocity*travel;
                 Vector2 end=shot.Position+delta;
                 float stop=map.FirstCover(shot.Position,end);
@@ -389,7 +404,7 @@ namespace Zone04
                     if(CircleHit(shot.Position,delta,position,.46f)<stop)
                     {
                         Hurt(shot.Damage);
-                        stop=0;
+                        return false;
                     }
                 }
                 else
@@ -397,34 +412,62 @@ namespace Zone04
                     Enemy target=null;
                     foreach(Enemy enemy in enemies)
                     {
+                        if(enemy==shot.DeflectedBy) continue;
                         float hit=CircleHit(shot.Position,delta,enemy.Position,enemy.Radius);
                         if(hit<stop) { stop=hit; target=enemy; }
                     }
                     if(target!=null)
                     {
-                        float blocked=Mathf.Min(target.Armor,shot.Damage*.65f);
-                        target.Armor-=blocked;
-                        target.Hp-=shot.Damage-blocked;
-                        if(target.Hp<=0) Kill(target);
-                        else if(elapsed>=target.NextHitCredit)
+                        if(shot.DeflectedBy==null && target.Armor>0 && CollisionMath.RicochetRoll(Random.value))
                         {
-                            economy.Credit(10);
-                            target.NextHitCredit=elapsed+.19f;
+                            Deflect(shot,target,shot.Position+delta*stop);
+                            if(map.Blocked(shot.Position,0)) return false;
+                            float used=travel*stop;
+                            left-=used;
+                            shot.Life-=used;
+                            continue;
                         }
+                        ApplyBulletHit(target,shot.Damage);
+                        return false;
                     }
                 }
+                if(stop<1 || map.Blocked(end,0)) return false;
                 shot.Life-=travel;
-                if(stop<1 || shot.Life<=0 || map.Blocked(end,0))
-                {
-                    Destroy(shot.Model.gameObject);
-                    shots.RemoveAt(i);
-                }
-                else
-                {
-                    shot.Position=end;
-                    shot.Model.position=World(end,.82f);
-                }
-                if(state==ScreenState.Defeat) return;
+                left-=travel;
+                shot.Position=end;
+            }
+            shot.Model.position=World(shot.Position,.82f);
+            return shot.Life>0;
+        }
+
+        private void Deflect(Projectile shot,Enemy enemy,Vector2 contact)
+        {
+            Vector2 radial=contact-enemy.Position;
+            Vector2 normal=radial.sqrMagnitude>.000001f ? radial.normalized : -shot.Velocity.normalized;
+            CollisionMath.Reflect(shot.Velocity.x,shot.Velocity.y,normal.x,normal.y,out float vx,out float vy);
+            shot.Velocity=new Vector2(vx,vy)*.78f;
+            shot.Damage*=.55f;
+            shot.Position=enemy.Position+normal*(enemy.Radius+.018f);
+            shot.Model.rotation=Quaternion.Euler(0,Yaw(shot.Velocity),0);
+            shot.DeflectedBy=enemy;
+
+            Transform spark=Models.Block(arenaContents,"Ricochet flash",World(contact,.83f),
+                .15f,.12f,.32f,"A7F9FF");
+            spark.rotation=shot.Model.rotation;
+            Models.VisualOnly(spark);
+            Destroy(spark.gameObject,.10f);
+        }
+
+        private void ApplyBulletHit(Enemy target,float damage)
+        {
+            float blocked=Mathf.Min(target.Armor,damage*.65f);
+            target.Armor-=blocked;
+            target.Hp-=damage-blocked;
+            if(target.Hp<=0) Kill(target);
+            else if(elapsed>=target.NextHitCredit)
+            {
+                economy.Credit(10);
+                target.NextHitCredit=elapsed+.19f;
             }
         }
 
