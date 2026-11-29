@@ -21,7 +21,8 @@ namespace Zone04
             return enter<=exit;
         }
 
-        public static bool RicochetRoll(float roll) => roll < .05f;
+        public static bool RicochetRoll(float roll,int percent) =>
+            percent>=100 || roll<percent/100f;
 
         public static void Reflect(float vx,float vy,float nx,float ny,out float rx,out float ry)
         {

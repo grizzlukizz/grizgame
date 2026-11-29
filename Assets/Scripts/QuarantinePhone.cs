@@ -63,7 +63,7 @@ namespace Zone04
             }
             RefreshPhone();
             Sound("call");
-            Announce("Связь "+phoneSignal.Calls+" · боец и зомби усилены");
+            Announce($"Боец и зомби усилены · рикошет {phoneSignal.RicochetPercent}%");
         }
 
         private void DrawPhoneSign(float scale)

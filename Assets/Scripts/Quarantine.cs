@@ -420,7 +420,8 @@ namespace Zone04
                     }
                     if(target!=null)
                     {
-                        if(shot.DeflectedBy==null && target.Armor>0 && CollisionMath.RicochetRoll(Random.value))
+                        if(shot.DeflectedBy==null && target.Armor>0 &&
+                            CollisionMath.RicochetRoll(Random.value,phoneSignal.RicochetPercent))
                         {
                             Deflect(shot,target,shot.Position+delta*stop);
                             if(map.Blocked(shot.Position,0)) return false;
@@ -448,6 +449,8 @@ namespace Zone04
             Vector2 normal=radial.sqrMagnitude>.000001f ? radial.normalized : -shot.Velocity.normalized;
             CollisionMath.Reflect(shot.Velocity.x,shot.Velocity.y,normal.x,normal.y,out float vx,out float vy);
             shot.Velocity=new Vector2(vx,vy)*.78f;
+            // Armor still wears down if the ricochet chance reaches 100% in a long match.
+            enemy.Armor=Mathf.Max(0,enemy.Armor-shot.Damage*.20f);
             shot.Damage*=.55f;
             shot.Position=enemy.Position+normal*(enemy.Radius+.018f);
             shot.Model.rotation=Quaternion.Euler(0,Yaw(shot.Velocity),0);
@@ -959,7 +962,7 @@ namespace Zone04
             Panel(new Rect(22,22,240,78),Mint);
             GUI.Label(new Rect(36,33,208,28),"ЗОНА 04",text);
             string power=economy.Powered?"Питание подано":"Нет питания";
-            if(phoneSignal.Calls>0) power+=" · Связь "+phoneSignal.Calls;
+            power+=" · Рикошет "+phoneSignal.RicochetPercent+"%";
             GUI.Label(new Rect(36,64,208,25),power,small);
 
             float x=w/2-143;
