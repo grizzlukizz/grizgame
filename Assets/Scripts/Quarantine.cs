@@ -165,6 +165,7 @@ namespace Zone04
             wave=remaining=kills=weaponId=0;
             maxHp=hp=100; magazine=18; ammo=78;
             SetupStations();
+            SetupPhone();
             rest=3; spawnTimer=shotTimer=reloadTimer=elapsed=dashReady=dashTime=0;
             speed=armor=1;
             dashCooldown=2.4f;
@@ -294,7 +295,8 @@ namespace Zone04
             if (Input.GetKeyDown(KeyCode.E))
             {
                 Station station=NearbyStation();
-                if(station!=null) Purchase(station);
+                if(NearPhone()) AnswerPhone();
+                else if(station!=null) Purchase(station);
                 else Collect();
             }
             else if (Input.GetKeyDown(KeyCode.F)) Collect();
@@ -356,7 +358,7 @@ namespace Zone04
                 float spread=w.Pellets==1 ? 0 : (i-(w.Pellets-1)*.5f)*.075f;
                 Vector2 direction=new(aim.x*Mathf.Cos(spread)+aim.y*Mathf.Sin(spread),
                     aim.y*Mathf.Cos(spread)-aim.x*Mathf.Sin(spread));
-                AddProjectile(position,direction,w.Speed,w.Reach*(1+.12f*tier),w.Damage*(1+.33f*tier),false);
+                AddProjectile(position,direction,w.Speed,w.Reach*(1+.12f*tier),w.Damage*(1+.33f*tier)*phoneSignal.PlayerDamage,false);
             }
         }
 
@@ -517,7 +519,10 @@ namespace Zone04
                     economy.Credit(100);
                     Drop(point, wave%2==0?25:17, 10);
                 }
-                Announce(wave%5==0 ? "Волна "+wave+" — громила" : "Волна "+wave);
+                RefreshPhone();
+                bool ring=wave%PhoneSignal.WaveInterval==0;
+                if(ring) Sound("phone",.70f);
+                Announce(ring ? $"Волна {wave} · таксофон звонит" : "Волна "+wave);
             }
         }
 
@@ -630,6 +635,7 @@ namespace Zone04
                 Vector2 toPlayer=position-e.Position;
                 float gap=toPlayer.magnitude;
                 bool clear=map.FirstCover(e.Position,position)>=1;
+                float moveSpeed=e.Speed*phoneSignal.ZombieSpeed;
                 float reach=e.Kind==EnemyKind.Boss?2.2f:1.08f;
                 bool ranged=e.Kind==EnemyKind.Spitter;
                 bool charging=e.Kind==EnemyKind.Charger || e.Kind==EnemyKind.Boss;
@@ -640,7 +646,7 @@ namespace Zone04
                 if(e.Charge>0)
                 {
                     e.Charge-=dt;
-                    float stride=(e.Kind==EnemyKind.Boss?13f:17f)*dt;
+                    float stride=(e.Kind==EnemyKind.Boss?13f:17f)*dt*phoneSignal.ZombieSpeed;
                     Vector2 next=e.Position+e.Direction*stride;
                     if(map.FirstCover(e.Position,next,e.Radius)<1 || map.Blocked(next,e.Radius))
                         e.Charge=0;
@@ -703,13 +709,13 @@ namespace Zone04
                                 direction+=away*1.35f;
                         }
                     }
-                    float stride=Mathf.Min(e.Speed*dt,Vector2.Distance(e.Position,point));
+                    float stride=Mathf.Min(moveSpeed*dt,Vector2.Distance(e.Position,point));
                     e.Position=map.Move(e.Position,direction.normalized*stride,e.Radius);
                     if((e.Position-previous).sqrMagnitude>.00001f)
                         e.Direction=(e.Position-previous).normalized;
                 }
                 e.Model.Root.position=World(e.Position);
-                e.Model.Animate(dt,Mathf.Clamp01((e.Position-previous).magnitude/(dt*e.Speed+.001f)),
+                e.Model.Animate(dt,Mathf.Clamp01((e.Position-previous).magnitude/(dt*moveSpeed+.001f)),
                     Yaw(e.Direction),0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0);
                 if(state==ScreenState.Defeat) return;
             }
@@ -732,7 +738,7 @@ namespace Zone04
             if(hurtFlash>.10f) return;
             hurtFlash=.24f;
             Sound("hit");
-            hp=Mathf.Max(0,hp-amount*(.78f+.28f*difficulty)*armor);
+            hp=Mathf.Max(0,hp-amount*(.78f+.28f*difficulty)*armor*phoneSignal.ZombieDamage);
             if(hp>0) return;
             state=ScreenState.Defeat;
             fallTime=0;
@@ -854,6 +860,7 @@ namespace Zone04
             {
                 DrawThreats(scale);
                 DrawStationSigns(scale);
+                DrawPhoneSign(scale);
                 if(hurtFlash>0)
                 {
                     var flash=new Color(.67f,.11f,.08f,hurtFlash*1.7f);
@@ -951,7 +958,9 @@ namespace Zone04
         {
             Panel(new Rect(22,22,240,78),Mint);
             GUI.Label(new Rect(36,33,208,28),"ЗОНА 04",text);
-            GUI.Label(new Rect(36,64,208,25),economy.Powered?"Питание подано":"Питание отключено",small);
+            string power=economy.Powered?"Питание подано":"Нет питания";
+            if(phoneSignal.Calls>0) power+=" · Связь "+phoneSignal.Calls;
+            GUI.Label(new Rect(36,64,208,25),power,small);
 
             float x=w/2-143;
             Panel(new Rect(x,22,286,78),Gold);
@@ -993,10 +1002,13 @@ namespace Zone04
             if(showMap) DrawMap(w);
             Station station=NearbyStation();
             Supply supply=NearbySupply();
-            if(station!=null || supply!=null)
+            bool phoneNearby=NearPhone();
+            if(phoneNearby || station!=null || supply!=null)
             {
                 string hint="E   Подобрать припасы";
-                if(station!=null)
+                if(phoneNearby)
+                    hint=PhoneHint()+(supply!=null?"     F  Припасы":"");
+                else if(station!=null)
                 {
                     string unavailable=StationUnavailable(station);
                     int cost=StationPrice(station);
@@ -1026,6 +1038,7 @@ namespace Zone04
             foreach(Station station in stations)
                 Fill(new Rect(r.x+75+station.Position.x*1.42f,r.y+97-station.Position.y*1.31f,
                     3,3),station.RequiresPower && !economy.Powered?Pale:Gold);
+            DrawPhoneOnMap(r);
             foreach(Enemy enemy in enemies)
             {
                 float x=r.x+76+enemy.Position.x*1.42f,y=r.y+98-enemy.Position.y*1.31f;

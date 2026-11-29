@@ -15,7 +15,7 @@ namespace Zone04.Editor
                 new[] { "Assets/Scenes/Quarantine.unity" },
                 "Builds/Windows/Zone04.exe",
                 BuildTarget.StandaloneWindows64,
-                BuildOptions.None);
+                BuildOptions.CompressWithLz4HC);
             if (report.summary.result != BuildResult.Succeeded)
                 throw new InvalidOperationException("Build failed: " + report.summary.result);
         }

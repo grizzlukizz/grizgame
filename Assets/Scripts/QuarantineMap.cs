@@ -8,6 +8,7 @@ namespace Zone04
         public const float Edge = 46;
         public readonly Transform Root;
         private readonly List<Rect> obstacles = new();
+        private readonly List<Rect> phoneWalls = new();
         private QuarantineNavigation regularRoutes, heavyRoutes;
         internal IReadOnlyList<Rect> CoverAreas => obstacles;
 
@@ -71,8 +72,10 @@ namespace Zone04
             float height = kind switch { 0=>2.24f, 1=>1.93f, 2=>.92f, 4=>2.6f, 5=>2.04f, _=>.65f };
             var root = Models.Node(Root,"Cover",new Vector3(x,0,z));
             root.localRotation = Quaternion.Euler(0,rotated ? 90 : 0,0);
-            obstacles.Add(new Rect(x-(rotated?depth:width)/2,z-(rotated?width:depth)/2,
-                rotated?depth:width,rotated?width:depth));
+            var area=new Rect(x-(rotated?depth:width)/2,z-(rotated?width:depth)/2,
+                rotated?depth:width,rotated?width:depth);
+            obstacles.Add(area);
+            if(height>=1.9f) phoneWalls.Add(area);
             string[] colors = { "437C81", "D5AD60", "A98158", "8DA17C", "68759B", "BB7268" };
             Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,colors[kind]);
             if (kind==0 || kind==2)
@@ -107,6 +110,51 @@ namespace Zone04
                 for (int i=-2;i<=2;i++)
                     Models.Part(root,"Bush","bush",new Vector3(i*.79f,1.02f,0),
                         new Vector3(.98f,.95f,1.42f),i%2==0?"83A957":"68904C");
+        }
+
+        public (Vector2 Position,Vector2 Outward) MountPhone()
+        {
+            var candidates=new List<(Vector2,Vector2)>();
+            foreach(Rect wall in phoneWalls)
+            {
+                Vector2 middle=wall.center;
+                foreach(float howFar in new[]{-.22f,0f,.22f})
+                {
+                    CheckSide(new Vector2(wall.xMin,middle.y+wall.height*howFar),Vector2.left);
+                    CheckSide(new Vector2(wall.xMax,middle.y+wall.height*howFar),Vector2.right);
+                    CheckSide(new Vector2(middle.x+wall.width*howFar,wall.yMin),Vector2.down);
+                    CheckSide(new Vector2(middle.x+wall.width*howFar,wall.yMax),Vector2.up);
+                }
+            }
+
+            (Vector2 Position,Vector2 Outward) chosen;
+            if(candidates.Count>0)
+                chosen=candidates[Random.Range(0,candidates.Count)];
+            else
+            {
+                // There is always free ground along the east perimeter outside the cover grid.
+                var wall=new Rect(44.55f,-1.5f,.55f,3);
+                obstacles.Add(wall);
+                Models.Block(Root,"Phone mounting wall",new Vector3(wall.center.x,1.08f,0),
+                    wall.width,2.16f,wall.height,"79838F");
+                chosen=(new Vector2(wall.xMin-.22f,0),Vector2.left);
+            }
+
+            Vector2 p=chosen.Position;
+            bool sideways=Mathf.Abs(chosen.Outward.x)>.5f;
+            float w=sideways?.29f:.72f, d=sideways?.72f:.29f;
+            obstacles.Add(new Rect(p.x-w/2,p.y-d/2,w,d));
+            regularRoutes=heavyRoutes=null;
+            return chosen;
+
+            void CheckSide(Vector2 onWall,Vector2 outward)
+            {
+                Vector2 p=onWall+outward*.22f;
+                Vector2 front=p+outward*.72f, approach=p+outward*1.35f;
+                if(Blocked(p,.18f) || Blocked(front,.68f) || Blocked(approach,.60f)
+                    || FirstCover(front,approach,.60f)<1) return;
+                candidates.Add((p,outward));
+            }
         }
 
         public void RegisterTerminal(Vector2 center)
