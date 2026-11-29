@@ -17,7 +17,7 @@ namespace Zone04
         }
 
         private const int MaxReserve=240;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650};
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -29,17 +29,21 @@ namespace Zone04
             stations.Clear();
 
             AddStation(StationKind.Power,new Vector2(0,-3.1f));
-            StationKind[] ring={
-                StationKind.Calibration,StationKind.Weapon,StationKind.Ammo,StationKind.Weapon,
-                StationKind.Armor,StationKind.Weapon,StationKind.Medkit,StationKind.Weapon,
-                StationKind.Mobility,StationKind.Weapon,StationKind.Case
+            var ring=new List<StationKind> {
+                StationKind.Calibration, StationKind.Ammo, StationKind.Armor, StationKind.Medkit,
+                StationKind.Mobility, StationKind.Case
             };
-            int stock=1;
-            for(int i=0;i<ring.Length;i++)
+            for(int i=0;i<Weapons.Length-1;i++)
+                ring.Insert(Mathf.Min(i*2,ring.Count),StationKind.Weapon);
+
+            int[] stock=ArenaLayout.StockOrder(Weapons.Length-1, map.Layout.Seed);
+            int index=0;
+            float phase=generated ? (map.Layout.Seed%1024)*Mathf.PI/512 : 0;
+            for(int i=0;i<ring.Count;i++)
             {
-                float theta=Mathf.PI*2*i/ring.Length;
-                Vector2 at=new(Mathf.Sin(theta)*6.8f,Mathf.Cos(theta)*6.8f);
-                AddStation(ring[i],at,ring[i]==StationKind.Weapon?stock++:-1);
+                float theta=Mathf.PI*2*i/ring.Count+phase;
+                Vector2 at=new(Mathf.Sin(theta)*7.5f,Mathf.Cos(theta)*7.5f);
+                AddStation(ring[i],at,ring[i]==StationKind.Weapon?stock[index++]:-1);
             }
         }
 

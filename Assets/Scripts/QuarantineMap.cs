@@ -7,6 +7,7 @@ namespace Zone04
     {
         public const float Edge = 46;
         public readonly Transform Root;
+        public readonly ArenaLayout Layout;
         private readonly List<Rect> obstacles = new();
         private readonly List<Rect> phoneWalls = new();
         private QuarantineNavigation regularRoutes, heavyRoutes;
@@ -15,25 +16,30 @@ namespace Zone04
         public QuarantineMap(Transform parent, bool generated, int seed)
         {
             Root = Models.Node(parent, "Arena", Vector3.zero);
-            var rng = new System.Random(seed);
-            string[] grass = { "64865A", "607F7A", "9F8460" };
-            string[] roads = { "677C8B", "556984", "706779" };
-            int palette = generated ? rng.Next(grass.Length) : 0;
-            Models.VisualOnly(Models.Block(Root,"Terrain",new Vector3(0,-.18f,0),92,.35f,92,grass[palette]));
-            float[] lanes = { -26,0,26 };
-            if (generated)
-                for (int i = 0; i < lanes.Length; i++) lanes[i] += rng.Next(-4,5);
-            foreach (float lane in lanes)
+            Layout=new ArenaLayout(generated,seed);
+            var palette=ArenaLayout.Palettes[Layout.Palette];
+            float width=Layout.RoadWidth;
+            Models.VisualOnly(Models.Block(Root,"Terrain",new Vector3(0,-.18f,0),92,.35f,92,palette.Ground));
+            foreach(float lane in Layout.Vertical)
             {
-                Models.VisualOnly(Models.Block(Root,"Road",new Vector3(lane,-.018f,0),5.5f,.04f,92,roads[palette]));
-                Models.VisualOnly(Models.Block(Root,"Road",new Vector3(0,-.012f,lane),92,.04f,5.5f,roads[palette]));
-                for (int i = -10; i <= 10; i++)
-                {
-                    if (Mathf.Abs(i*4) < 3) continue;
-                    Models.VisualOnly(Models.Block(Root,"Lane mark",new Vector3(lane,.016f,i*4),.105f,.025f,1.8f,"E4C787"));
-                    Models.VisualOnly(Models.Block(Root,"Lane mark",new Vector3(i*4,.016f,lane),1.8f,.025f,.105f,"E4C787"));
-                }
+                Models.VisualOnly(Models.Block(Root,"Road",new Vector3(lane,-.018f,0),width,.04f,92,palette.Road));
+                for(int i=-10;i<=10;i++)
+                    if(i!=0) Models.VisualOnly(Models.Block(Root,"Lane mark",new Vector3(lane,.016f,i*4),
+                        .105f,.025f,1.8f,palette.Stripe));
             }
+            foreach(float lane in Layout.Horizontal)
+            {
+                Models.VisualOnly(Models.Block(Root,"Road",new Vector3(0,-.012f,lane),92,.04f,width,palette.Road));
+                for(int i=-10;i<=10;i++)
+                    if(i!=0) Models.VisualOnly(Models.Block(Root,"Lane mark",new Vector3(i*4,.016f,lane),
+                        1.8f,.025f,.105f,palette.Stripe));
+            }
+            foreach(float x in Layout.Vertical)
+            foreach(float z in Layout.Horizontal)
+                Models.VisualOnly(Models.Block(Root,"Intersection",new Vector3(x,.026f,z),
+                    width+.25f,.035f,width+.25f,palette.Plaza));
+            Models.VisualOnly(Models.Block(Root,"Terminal courtyard",new Vector3(0,.015f,0),
+                18,.035f,18,palette.Plaza));
             for (int i = 0; i < 4; i++)
             {
                 var border = Models.Node(Root,"Perimeter",Vector3.zero);
@@ -43,41 +49,25 @@ namespace Zone04
                     Models.Block(border,"Marker",new Vector3(x,.34f,45.8f),.22f,.68f,.22f,"B5AA82");
             }
 
-            if (generated)
-            {
-                for (int x = -38; x <= 38; x += 9)
-                for (int z = -38; z <= 38; z += 9)
-                {
-                    float px = x+rng.Next(-2,3)*.4f, pz = z+rng.Next(-2,3)*.4f;
-                    if (px*px+pz*pz < 95 || rng.NextDouble() < .24) continue;
-                    bool roadway = false;
-                    foreach (float lane in lanes)
-                        roadway |= Mathf.Abs(px-lane)<5.4f || Mathf.Abs(pz-lane)<5.4f;
-                    if (!roadway) AddCover(px,pz,rng.Next(6),rng.Next(2)==0);
-                }
-            }
-            else
-            {
-                AddCover(-11,12,0,false); AddCover(13,10,2,true);
-                AddCover(-12,-13,1,true); AddCover(14,-12,3,false);
-                AddCover(30,14,4,true); AddCover(-29,-18,3,false);
-                AddCover(9,29,5,false); AddCover(-28,24,2,true);
-            }
+            foreach(ArenaLayout.Cover cover in Layout.Covers)
+                AddCover(cover);
         }
 
-        private void AddCover(float x,float z,int kind,bool rotated)
+        private void AddCover(ArenaLayout.Cover cover)
         {
-            float width = kind switch { 1=>5.8f, 3=>4.6f, 4=>4.6f, 5=>3.2f, _=>4.0f };
-            float depth = kind switch { 1=>2.05f, 4=>3.2f, 5=>2.6f, _=>2.2f };
-            float height = kind switch { 0=>2.24f, 1=>1.93f, 2=>.92f, 4=>2.6f, 5=>2.04f, _=>.65f };
-            var root = Models.Node(Root,"Cover",new Vector3(x,0,z));
-            root.localRotation = Quaternion.Euler(0,rotated ? 90 : 0,0);
+            float x=cover.X,z=cover.Z;
+            int kind=cover.Kind;
+            bool rotated=cover.Turn;
+            var definition=ArenaLayout.CoverModels[kind];
+            float width=definition.Width,depth=definition.Depth,height=definition.Height;
+            var root=Models.Node(Root,definition.Name,new Vector3(x,0,z));
+            root.localRotation=Quaternion.Euler(0,rotated?90:0,0);
             var area=new Rect(x-(rotated?depth:width)/2,z-(rotated?width:depth)/2,
                 rotated?depth:width,rotated?width:depth);
             obstacles.Add(area);
             if(height>=1.9f) phoneWalls.Add(area);
-            string[] colors = { "437C81", "D5AD60", "A98158", "8DA17C", "68759B", "BB7268" };
-            Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,colors[kind]);
+            Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,definition.Color);
+            if(kind>=6) DetailCover(root,kind,width,depth,height);
             if (kind==0 || kind==2)
             {
                 for (float strip = -width/2+.4f; strip < width/2; strip += .48f)
@@ -112,6 +102,38 @@ namespace Zone04
                         new Vector3(.98f,.95f,1.42f),i%2==0?"83A957":"68904C");
         }
 
+        private static void DetailCover(Transform root,int kind,float width,float depth,float height)
+        {
+            if(kind==6)
+            {
+                Models.Block(root,"Cab glass",new Vector3(width/2-.65f,1.55f,0),1.04f,.50f,depth+.025f,"567687");
+                Models.Block(root,"Cargo panel",new Vector3(-.65f,1.31f,0),2.45f,1.28f,depth+.04f,"A69AA1");
+                for(int side=-1;side<=1;side+=2)
+                for(int x=-1;x<=1;x+=2)
+                    Models.Block(root,"Wheel",new Vector3(x*1.65f,.45f,side*depth*.485f),.67f,.72f,.16f,"303840");
+            }
+            else if(kind==7)
+            {
+                for(int j=-3;j<=3;j++)
+                    Models.Block(root,"Cooling fin",new Vector3(j*.31f,height*.60f,0),.12f,.65f,depth+.05f,"575C54");
+                Models.Block(root,"Hazard stripe",new Vector3(0,height+.02f,0),width*.83f,.06f,.30f,"E7BB65");
+            }
+            else if(kind==8)
+            {
+                Models.Block(root,"Water",new Vector3(0,height,.0f),width*.77f,.045f,depth*.79f,"83CCCA");
+                Models.Part(root,"Plinth","barrel",new Vector3(0,1.12f,0),
+                    new Vector3(.7f,1,.7f),"819EA5");
+                Models.Part(root,"Bowl","helmet",new Vector3(0,1.56f,0),
+                    new Vector3(1.2f,.34f,1.2f),"ADC2C1");
+            }
+            else
+            {
+                Models.Block(root,"Canopy",new Vector3(0,height+.07f,0),width+.12f,.14f,depth+.12f,"8DB1A9");
+                Models.Block(root,"Side window",new Vector3(0,1.45f,depth*.5f),width*.75f,.55f,.07f,"385B6C");
+                Models.Block(root,"Front stripe",new Vector3(0,1.91f,depth*.5f+.015f),width*.90f,.20f,.06f,"D6BF83");
+            }
+        }
+
         public (Vector2 Position,Vector2 Outward) MountPhone()
         {
             var candidates=new List<(Vector2,Vector2)>();
@@ -129,7 +151,7 @@ namespace Zone04
 
             (Vector2 Position,Vector2 Outward) chosen;
             if(candidates.Count>0)
-                chosen=candidates[Random.Range(0,candidates.Count)];
+                chosen=candidates[new System.Random(Layout.Seed ^ 0x327F1).Next(candidates.Count)];
             else
             {
                 // There is always free ground along the east perimeter outside the cover grid.

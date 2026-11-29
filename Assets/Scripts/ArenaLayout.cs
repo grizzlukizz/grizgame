@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zone04
+{
+    internal sealed class ArenaLayout
+    {
+        internal readonly struct Cover
+        {
+            public readonly float X,Z;
+            public readonly int Kind;
+            public readonly bool Turn;
+            public Cover(float x,float z,int kind,bool turn)
+            {
+                X=x; Z=z; Kind=kind; Turn=turn;
+            }
+
+            public float HalfX => (Turn?CoverModels[Kind].Depth:CoverModels[Kind].Width)/2;
+            public float HalfZ => (Turn?CoverModels[Kind].Width:CoverModels[Kind].Depth)/2;
+            public float DistanceSquared(float x,float z)
+            {
+                float a=Math.Max(0,Math.Abs(x-X)-HalfX), b=Math.Max(0,Math.Abs(z-Z)-HalfZ);
+                return a*a+b*b;
+            }
+        }
+
+        internal static readonly (string Name,float Width,float Depth,float Height,string Color)[] CoverModels = {
+            ("Container",4,2.2f,2.24f,"437C81"), ("Bus",5.8f,2.05f,1.93f,"D5AD60"),
+            ("Crates",4,2.2f,.92f,"A98158"), ("Planter",4.6f,2.2f,.65f,"8DA17C"),
+            ("Warehouse",4.6f,3.2f,2.6f,"68759B"), ("Kiosk",3.2f,2.6f,2.04f,"BB7268"),
+            ("Service truck",5.2f,2.2f,2.15f,"8B828E"), ("Generator",3.4f,2.45f,1.87f,"988668"),
+            ("Fountain",3.3f,3.1f,.67f,"779CA8"), ("Shelter",4.15f,2.5f,2.21f,"6A8994")
+        };
+
+        internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
+            ("64865A","677C8B","8EA69F","F1D18C"),
+            ("607F7A","556984","7E9EAD","B8E4E8"),
+            ("9F8460","706779","C2A888","FFE1A2"),
+            ("707C9B","5D6488","8696B6","DDE8FD"),
+            ("829C65","566B6F","B9B692","F5DA9C")
+        };
+
+        private static readonly string[] Schemes = {
+            "Промзона","Транспортный узел","Жилой сектор","Северный парк"
+        };
+        private static readonly int[][] DistrictPools = {
+            new[]{0,2,4,6,7}, new[]{1,5,6,7,9}, new[]{2,3,4,5,9}, new[]{3,5,8,8,9}
+        };
+        private static readonly float[] Density = {.83f,.72f,.89f,.65f};
+
+        public readonly string Name;
+        public readonly int Seed, Palette;
+        public readonly float[] Vertical, Horizontal;
+        public readonly float RoadWidth;
+        public readonly List<Cover> Covers = new();
+        public readonly List<(float X,float Z,int Ammo,int Healing,int Points)> Caches = new();
+
+        public ArenaLayout(bool generated,int seed)
+        {
+            Seed=seed;
+            var rng=new Random(seed);
+            if(!generated)
+            {
+                Name="Классическая арена";
+                Palette=0;
+                RoadWidth=5.5f;
+                Vertical=new[]{-26f,0,26};
+                Horizontal=new[]{-26f,0,26};
+                Covers.AddRange(new[]{
+                    new Cover(-11,12,0,false),new Cover(13,10,2,true),
+                    new Cover(-12,-13,1,true),new Cover(14,-12,3,false),
+                    new Cover(30,14,4,true),new Cover(-29,-18,3,false),
+                    new Cover(9,29,5,false),new Cover(-28,24,2,true)
+                });
+                return;
+            }
+
+            int scheme=rng.Next(Schemes.Length);
+            Name=Schemes[scheme];
+            Palette=rng.Next(Palettes.Length);
+            RoadWidth=4.3f+rng.Next(6)*.36f;
+            Vertical=Jitter(rng,scheme switch {
+                0=>new[]{-29f,0,29},1=>new[]{-30f,-11,11,30},
+                2=>new[]{-28f,0,28},_=>new[]{-23f,23}
+            });
+            Horizontal=Jitter(rng,scheme switch {
+                0=>new[]{-23f,23},1=>new[]{-19f,19},
+                2=>new[]{-31f,-10,11,31},_=>new[]{-27f,0,27}
+            });
+
+            var districts=new int[Vertical.Length+1,Horizontal.Length+1];
+            for(int i=0;i<=Vertical.Length;i++)
+            for(int j=0;j<=Horizontal.Length;j++)
+                districts[i,j]=rng.Next(3)==0 ? rng.Next(DistrictPools.Length) : scheme;
+
+            for(float x=-38.025f;x<=38.03f;x+=8.45f)
+            for(float z=-38.025f;z<=38.03f;z+=8.45f)
+            {
+                float px=x+(float)(rng.NextDouble()-.5)*2.1f;
+                float pz=z+(float)(rng.NextDouble()-.5)*2.1f;
+                int district=districts[Sector(Vertical,px),Sector(Horizontal,pz)];
+                if(rng.NextDouble()>Density[district]) continue;
+                int[] pool=DistrictPools[district];
+                var candidate=new Cover(px,pz,pool[rng.Next(pool.Length)],rng.Next(2)==0);
+                if(candidate.DistanceSquared(0,0)<11.5f*11.5f || OnRoad(candidate)) continue;
+                bool room=true;
+                foreach(Cover placed in Covers)
+                {
+                    float dx=Math.Abs(px-placed.X)-placed.HalfX-candidate.HalfX;
+                    float dz=Math.Abs(pz-placed.Z)-placed.HalfZ-candidate.HalfZ;
+                    if(dx<2.15f && dz<2.15f) { room=false; break; }
+                }
+                if(room) Covers.Add(candidate);
+            }
+
+            int count=rng.Next(3,6);
+            for(int attempt=0;attempt<220 && Caches.Count<count;attempt++)
+            {
+                float x=rng.Next(-39,40), z=rng.Next(-39,40);
+                if(x*x+z*z<265) continue;
+                if(Covers.Exists(c=>c.DistanceSquared(x,z)<1.55f*1.55f)) continue;
+                if(Caches.Exists(c=>(c.X-x)*(c.X-x)+(c.Z-z)*(c.Z-z)<64)) continue;
+                int stock=rng.Next(3);
+                Caches.Add(stock switch {
+                    0=>(x,z,36,0,0), 1=>(x,z,12,30,0), _=>(x,z,10,0,180)
+                });
+            }
+        }
+
+        private bool OnRoad(Cover c)
+        {
+            foreach(float lane in Vertical)
+                if(Math.Abs(c.X-lane)<RoadWidth/2+c.HalfX+.88f) return true;
+            foreach(float lane in Horizontal)
+                if(Math.Abs(c.Z-lane)<RoadWidth/2+c.HalfZ+.88f) return true;
+            return false;
+        }
+
+        private static float[] Jitter(Random rng,float[] lanes)
+        {
+            for(int i=0;i<lanes.Length;i++) lanes[i]+=rng.Next(-3,4);
+            return lanes;
+        }
+
+        private static int Sector(float[] lanes,float p)
+        {
+            int i=0;
+            while(i<lanes.Length && p>lanes[i]) i++;
+            return i;
+        }
+
+        public static int[] StockOrder(int count,int seed)
+        {
+            int[] ids=new int[count];
+            for(int i=0;i<count;i++) ids[i]=i+1;
+            var rng=new Random(seed ^ 0x13C52D);
+            for(int i=count-1;i>0;i--)
+            {
+                int next=rng.Next(i+1);
+                (ids[i],ids[next])=(ids[next],ids[i]);
+            }
+            return ids;
+        }
+    }
+}

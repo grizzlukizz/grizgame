@@ -30,7 +30,7 @@ namespace Zone04
         {
             public Transform Model;
             public Vector2 Position;
-            public int Ammo;
+            public int Ammo, Credits;
             public float Heal;
         }
 
@@ -53,7 +53,9 @@ namespace Zone04
             new("Пистолет-пулемёт",30,1,15,.12f,1.3f,41,23),
             new("Винтовка",8,1,61,.64f,1.4f,57,37),
             new("Ручной пулемёт",48,1,20,.11f,2.35f,47,30),
-            new("Марксманская винтовка",6,1,83,.75f,1.48f,66,44)
+            new("Марксманская винтовка",6,1,83,.75f,1.48f,66,44),
+            new("Лёгкая винтовка",22,1,33,.29f,1.22f,52,35),
+            new("Помповый дробовик",5,8,12,.79f,1.88f,38,15)
         };
         private Camera view;
         private AudioSource audioPlayer;
@@ -80,10 +82,11 @@ namespace Zone04
             (1-economy.Tier(weaponId)*.05f);
         private Vector2 position, dashStart, dashDirection, aim=Vector2.up;
         private float dashLength;
-        private bool showMap=true;
+        private bool showMap=true, seedEditing;
+        private string seedText="", seedError="";
         private string notice="";
         private float noticeUntil;
-        private GUIStyle headline, text, small, button;
+        private GUIStyle headline, text, small, button, seedField;
         private Texture2D white;
         private static readonly Color Ink=Models.Tint("182B43");
         private static readonly Color Mint=Models.Tint("83E8DD");
@@ -146,7 +149,21 @@ namespace Zone04
             if(clip!=null) audioPlayer.PlayOneShot(clip,volume*gain);
         }
 
-        private void StartMatch(bool randomMap)
+        private void StartGenerated()
+        {
+            string input=seedText.Trim();
+            if(input.Length==0) { StartMatch(true); return; }
+            if(!int.TryParse(input,out int seed) || seed<0)
+            {
+                seedError="Код карты — число от 0 до 2147483647";
+                return;
+            }
+            StartMatch(true,seed);
+        }
+
+        private void RetryMatch() => StartMatch(generated,map.Layout.Seed);
+
+        private void StartMatch(bool randomMap,int? fixedSeed=null)
         {
             if (arenaContents!=null)
             {
@@ -154,7 +171,7 @@ namespace Zone04
                 Destroy(arenaContents.gameObject);
             }
             arenaContents=Models.Node(null,"Match",Vector3.zero);
-            map=new QuarantineMap(arenaContents,randomMap,Random.Range(1,int.MaxValue));
+            map=new QuarantineMap(arenaContents,randomMap,fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):0));
             player=new ActorModel(arenaContents,"Scout",0,true);
             player.Equip(0);
             generated=randomMap;
@@ -166,6 +183,10 @@ namespace Zone04
             maxHp=hp=100; magazine=18; ammo=78;
             SetupStations();
             SetupPhone();
+            foreach(var cache in map.Layout.Caches)
+                Drop(new Vector2(cache.X,cache.Z),cache.Ammo,cache.Healing,cache.Points);
+            seedEditing=false;
+            seedError="";
             rest=3; spawnTimer=shotTimer=reloadTimer=elapsed=dashReady=dashTime=0;
             speed=armor=1;
             dashCooldown=2.4f;
@@ -183,10 +204,10 @@ namespace Zone04
             if (Input.GetKeyDown(KeyCode.F11) ||
                 (Input.GetKeyDown(KeyCode.Return)&&(Input.GetKey(KeyCode.LeftAlt)||Input.GetKey(KeyCode.RightAlt))))
                 SetDisplay(Screen.fullScreenMode==FullScreenMode.Windowed);
-            else if (state==ScreenState.Title)
+            else if (state==ScreenState.Title && !seedEditing)
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1)) StartMatch(false);
-                if (Input.GetKeyDown(KeyCode.Alpha2)) StartMatch(true);
+                else if (Input.GetKeyDown(KeyCode.Alpha2)) StartGenerated();
             }
             else if (state==ScreenState.Pause && Input.GetKeyDown(KeyCode.Escape))
             {
@@ -194,7 +215,7 @@ namespace Zone04
                 state=ScreenState.Playing;
             }
             else if ((state==ScreenState.Defeat || state==ScreenState.Victory) && Input.GetKeyDown(KeyCode.Return))
-                StartMatch(generated);
+                RetryMatch();
             else if (state==ScreenState.Playing)
             {
                 if (Input.GetKeyDown(KeyCode.Escape))
@@ -756,12 +777,12 @@ namespace Zone04
             PlayerPrefs.Save();
         }
 
-        private void Drop(Vector2 p,int rounds,float heal)
+        private void Drop(Vector2 p,int rounds,float heal,int credits=0)
         {
-            Transform model=Models.Block(arenaContents,"Supplies",World(p,.25f),
-                .78f,.49f,.63f,heal>0?"82C681":"AF9263");
+            Transform model=Models.Block(arenaContents,credits>0?"Credit cache":"Supplies",World(p,.25f),
+                .78f,.49f,.63f,credits>0?"C093D8":heal>0?"82C681":"AF9263");
             Models.Block(model,"Lid band",new Vector3(0,.24f,0),.14f,.025f,.61f,"E4EAD4");
-            supplies.Add(new Supply { Model=model, Position=p, Ammo=rounds, Heal=heal });
+            supplies.Add(new Supply { Model=model, Position=p, Ammo=rounds, Heal=heal, Credits=credits });
         }
 
         private Supply NearbySupply()
@@ -781,7 +802,7 @@ namespace Zone04
         {
             Supply s=NearbySupply();
             if(s==null) return;
-            if((ammo>=MaxReserve || s.Ammo==0) && (hp>=maxHp || s.Heal==0))
+            if(s.Credits==0 && (ammo>=MaxReserve || s.Ammo==0) && (hp>=maxHp || s.Heal==0))
             {
                 Announce("Запасы полны");
                 return;
@@ -791,7 +812,10 @@ namespace Zone04
             ammo+=gained;
             float healed=Mathf.Min(maxHp-hp,s.Heal);
             hp+=healed;
-            Announce("Припасы  ·  +"+gained+" патронов  ·  +"+Mathf.CeilToInt(healed)+" здоровья");
+            economy.Credit(s.Credits);
+            Announce(s.Credits>0
+                ? $"Схрон · +{s.Credits} очков · +{gained} патронов"
+                : $"Припасы · +{gained} патронов · +{Mathf.CeilToInt(healed)} здоровья");
             Destroy(s.Model.gameObject);
             supplies.Remove(s);
         }
@@ -807,15 +831,30 @@ namespace Zone04
             PlayerPrefs.Save();
         }
 
+        private Texture2D UiSwatch(string hex)
+        {
+            var swatch=new Texture2D(2,2,TextureFormat.RGBA32,false){hideFlags=HideFlags.HideAndDontSave};
+            Color color=Models.Tint(hex);
+            swatch.SetPixels(new[]{color,color,color,color});
+            swatch.Apply(false,true);
+            return swatch;
+        }
+
         private void Skin()
         {
             if (white!=null) return;
             white=Texture2D.whiteTexture;
             headline=LabelStyle(54,FontStyle.Bold,Pale);
             text=LabelStyle(20,FontStyle.Bold,Pale);
-            small=LabelStyle(15,FontStyle.Normal,Models.Tint("B8CAD7"));
+            small=LabelStyle(15,FontStyle.Normal,Models.Tint("C1D4E8"));
             button=new GUIStyle(GUI.skin.button) { fontSize=17, fontStyle=FontStyle.Bold,
                 alignment=TextAnchor.MiddleCenter };
+            button.normal.background=UiSwatch("29445E");
+            button.hover.background=UiSwatch("3A5773");
+            button.active.background=UiSwatch("557687");
+            button.normal.textColor=button.hover.textColor=button.active.textColor=Pale;
+            seedField=new GUIStyle(GUI.skin.textField) { fontSize=17, fontStyle=FontStyle.Bold };
+            seedField.normal.textColor=seedField.focused.textColor=Pale;
         }
 
         private static GUIStyle LabelStyle(int size,FontStyle weight,Color color)
@@ -923,8 +962,8 @@ namespace Zone04
 
         private void DrawTitle(float h)
         {
-            float x=40,y=(h-566)/2;
-            Panel(new Rect(x,y,504,566),Gold);
+            float x=40,y=(h-644)/2;
+            Panel(new Rect(x,y,504,644),Gold);
             GUI.Label(new Rect(x+28,y+29,445,82),"ЗОНА 04",headline);
             GUI.Label(new Rect(x+32,y+120,436,28),"ОДИН ПРОТИВ ОРДЫ",text);
             GUI.Label(new Rect(x+32,y+171,436,26),"Сложность",small);
@@ -949,25 +988,42 @@ namespace Zone04
                 PlayerPrefs.SetInt("Zone04.Extraction",extractionEnabled?1:0);
                 PlayerPrefs.Save();
             }
-            if(GUI.Button(new Rect(x+32,y+311,440,53),"1   Классическая карта",button)) StartMatch(false);
-            if(GUI.Button(new Rect(x+32,y+372,440,53),"2   Случайная карта",button)) StartMatch(true);
-            if(GUI.Button(new Rect(x+32,y+443,214,38),"Режим экрана · F11",button))
+            GUI.Label(new Rect(x+32,y+303,440,24),"Код карты · оставь пустым для новой",small);
+            GUI.SetNextControlName("MapSeed");
+            string nextSeed=GUI.TextField(new Rect(x+32,y+332,336,33),seedText,10,seedField);
+            if(nextSeed!=seedText) { seedText=nextSeed; seedError=""; }
+            seedEditing=GUI.GetNameOfFocusedControl()=="MapSeed";
+            if(GUI.Button(new Rect(x+379,y+332,93,33),"Очистить",button))
+            {
+                seedText="";
+                seedError="";
+                GUI.FocusControl(null);
+                seedEditing=false;
+            }
+            if(seedError.Length>0)
+                GUI.Label(new Rect(x+32,y+368,440,24),seedError,small);
+            if(GUI.Button(new Rect(x+32,y+403,440,47),"1   Классическая карта",button)) StartMatch(false);
+            if(GUI.Button(new Rect(x+32,y+461,440,47),"2   Случайная карта",button)) StartGenerated();
+            if(GUI.Button(new Rect(x+32,y+526,214,41),"Режим экрана · F11",button))
                 SetDisplay(Screen.fullScreenMode==FullScreenMode.Windowed);
-            if(GUI.Button(new Rect(x+258,y+443,214,38),"Выйти",button)) Application.Quit();
-            GUI.Label(new Rect(x+32,y+514,440,24),"WASD — движение    ЛКМ — огонь    E — покупка",small);
+            if(GUI.Button(new Rect(x+258,y+526,214,41),"Выйти",button)) Application.Quit();
+            GUI.Label(new Rect(x+32,y+595,440,24),"WASD — движение    ЛКМ — огонь    E — покупка",small);
         }
 
         private void DrawHud(float w,float h)
         {
-            Panel(new Rect(22,22,240,78),Mint);
-            GUI.Label(new Rect(36,33,208,28),"ЗОНА 04",text);
+            Panel(new Rect(22,22,282,92),Mint);
+            GUI.Label(new Rect(36,33,254,28),map.Layout.Name,text);
             string power=economy.Powered?"Питание подано":"Нет питания";
             power+=" · Рикошет "+phoneSignal.RicochetPercent+"%";
-            GUI.Label(new Rect(36,64,208,25),power,small);
+            GUI.Label(new Rect(36,61,254,25),power,small);
+            if(generated) GUI.Label(new Rect(36,86,254,22),"Код карты "+map.Layout.Seed,small);
 
             float x=w/2-143;
             Panel(new Rect(x,22,286,78),Gold);
-            string waveLabel=remaining+enemies.Count>0 ? $"Волна {wave:00}" : $"До волны {wave+1:00} · {Mathf.CeilToInt(rest)} с";
+            string waveLabel=extraction!=null && extraction.Open ? "Эвакуация"
+                : remaining+enemies.Count>0 ? $"Волна {wave:00}"
+                : $"До волны {wave+1:00} · {Mathf.CeilToInt(rest)} с";
             GUI.Label(new Rect(x+16,33,252,28),waveLabel,text);
             GUI.Label(new Rect(x+16,64,254,25),$"Врагов {remaining+enemies.Count}  ·  Устранено {kills}",small);
             if(extraction!=null)
@@ -1008,7 +1064,8 @@ namespace Zone04
             bool phoneNearby=NearPhone();
             if(phoneNearby || station!=null || supply!=null)
             {
-                string hint="E   Подобрать припасы";
+                string hint=supply!=null && supply.Credits>0
+                    ? $"E   Забрать схрон · +{supply.Credits} очков" : "E   Подобрать припасы";
                 if(phoneNearby)
                     hint=PhoneHint()+(supply!=null?"     F  Припасы":"");
                 else if(station!=null)
@@ -1032,7 +1089,14 @@ namespace Zone04
             var r=new Rect(w-175,22,153,171);
             Panel(r,Mint);
             GUI.Label(new Rect(r.x+10,r.y+8,133,22),"КАРТА  /  ESC ПАУЗА",small);
-            Fill(new Rect(r.x+10,r.y+36,133,125),Models.Tint("34485A"));
+            Fill(new Rect(r.x+10,r.y+36,133,125),Models.Tint("2C4251"));
+            Color road=Models.Tint("506779");
+            foreach(float line in map.Layout.Vertical)
+                Fill(new Rect(r.x+76+(line-map.Layout.RoadWidth/2)*1.42f,r.y+38,
+                    map.Layout.RoadWidth*1.42f,120),road);
+            foreach(float line in map.Layout.Horizontal)
+                Fill(new Rect(r.x+11,r.y+98-(line+map.Layout.RoadWidth/2)*1.31f,130,
+                    map.Layout.RoadWidth*1.31f),road);
             foreach(Rect cover in map.CoverAreas)
                 Fill(new Rect(r.x+76+cover.x*1.42f,r.y+98-cover.yMax*1.31f,
                     cover.width*1.42f,cover.height*1.31f),Models.Tint("637387"));
@@ -1042,6 +1106,10 @@ namespace Zone04
                 Fill(new Rect(r.x+75+station.Position.x*1.42f,r.y+97-station.Position.y*1.31f,
                     3,3),station.RequiresPower && !economy.Powered?Pale:Gold);
             DrawPhoneOnMap(r);
+            foreach(Supply supply in supplies)
+                if(supply.Credits>0)
+                    Fill(new Rect(r.x+74+supply.Position.x*1.42f,r.y+96-supply.Position.y*1.31f,
+                        5,5),Models.Tint("E8B7F8"));
             foreach(Enemy enemy in enemies)
             {
                 float x=r.x+76+enemy.Position.x*1.42f,y=r.y+98-enemy.Position.y*1.31f;
@@ -1052,38 +1120,42 @@ namespace Zone04
 
         private void DrawPause(float w,float h)
         {
-            float x=w/2-245,y=h/2-184;
-            Panel(new Rect(x,y,490,368),Gold);
+            float x=w/2-245,y=h/2-210;
+            Panel(new Rect(x,y,490,420),Gold);
             bool finished=state==ScreenState.Defeat || state==ScreenState.Victory;
             string title=state==ScreenState.Victory?"ТЫ ВЫЖИЛ":finished?"ТЫ ПОГИБ":"ПАУЗА";
             GUI.Label(new Rect(x+24,y+23,444,83),title,headline);
             GUI.Label(new Rect(x+27,y+111,438,35),$"Волна {wave}  ·  Устранено {kills}  ·  Рекорд {best}",small);
-            if(GUI.Button(new Rect(x+26,y+157,438,47),finished?"Сыграть снова":"Продолжить",button))
+            GUI.Label(new Rect(x+27,y+148,290,29),generated?
+                $"{map.Layout.Name} · {map.Layout.Seed}":map.Layout.Name,small);
+            if(generated && GUI.Button(new Rect(x+327,y+148,137,29),"Копировать код",button))
+                GUIUtility.systemCopyBuffer=map.Layout.Seed.ToString();
+            if(GUI.Button(new Rect(x+26,y+191,438,47),finished?"Сыграть снова":"Продолжить",button))
             {
-                if(finished) StartMatch(generated);
+                if(finished) RetryMatch();
                 else
                 {
                     suppressShotUntilRelease=true;
                     state=ScreenState.Playing;
                 }
             }
-            if(GUI.Button(new Rect(x+26,y+216,212,42),"Режим экрана",button))
+            if(GUI.Button(new Rect(x+26,y+251,212,42),"Режим экрана",button))
                 SetDisplay(Screen.fullScreenMode==FullScreenMode.Windowed);
-            if(GUI.Button(new Rect(x+252,y+216,212,42),showMap?"Мини-карта: вкл.":"Мини-карта: выкл.",button))
+            if(GUI.Button(new Rect(x+252,y+251,212,42),showMap?"Мини-карта: вкл.":"Мини-карта: выкл.",button))
             {
                 showMap=!showMap;
                 PlayerPrefs.SetInt("Zone04.Map",showMap?1:0);
                 PlayerPrefs.Save();
             }
-            GUI.Label(new Rect(x+26,y+274,152,34),"Громкость",small);
-            float changed=GUI.HorizontalSlider(new Rect(x+160,y+284,303,24),volume,0,1);
+            GUI.Label(new Rect(x+26,y+303,152,34),"Громкость",small);
+            float changed=GUI.HorizontalSlider(new Rect(x+160,y+313,303,24),volume,0,1);
             if(!Mathf.Approximately(volume,changed))
             {
                 volume=changed;
                 PlayerPrefs.SetFloat("Zone04.Volume",volume);
                 PlayerPrefs.Save();
             }
-            if(GUI.Button(new Rect(x+26,y+311,438,42),"Главное меню",button))
+            if(GUI.Button(new Rect(x+26,y+352,438,42),"Главное меню",button))
             {
                 SaveBest();
                 StartMatch(generated);

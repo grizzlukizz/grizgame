@@ -171,9 +171,9 @@ namespace Zone04
 
         public static void BuildWeapon(Transform weapon,int index)
         {
-            float[] lengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f};
+            float[] lengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f};
             float length=lengths[index];
-            string[] finishes = { "5C8890", "BD7B4B", "7D9B9D", "7F9C5D", "9A8A55", "6675AA" };
+            string[] finishes = { "5C8890", "BD7B4B", "7D9B9D", "7F9C5D", "9A8A55", "6675AA", "749B83", "B06C5D" };
             Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,finishes[index]);
             Models.Block(weapon,"Stock",new Vector3(0,-.026f,-length*.41f),.15f,.20f,length*.25f,"273A44");
             Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,.18f,.17f,"353942");
@@ -182,6 +182,13 @@ namespace Zone04
             muzzle.localRotation = Quaternion.Euler(90,0,0);
             if (index == 4)
                 Models.Block(weapon,"Belt box",new Vector3(.085f,-.105f,.02f),.22f,.23f,.25f,"886747");
+            if (index == 6)
+                Models.Block(weapon,"Handguard",new Vector3(0,.035f,.26f),.18f,.14f,.29f,"4D756C");
+            if (index == 7)
+            {
+                Models.Block(weapon,"Pump",new Vector3(0,-.028f,.29f),.18f,.15f,.25f,"634744");
+                Models.Block(weapon,"Tube",new Vector3(0,-.05f,.47f),.06f,.07f,.29f,"536273");
+            }
             if (index == 3 || index == 5)
                 Models.Block(weapon,"Scope",new Vector3(0,.12f,.035f),.075f,.083f,.21f,"B3C3BD");
         }
