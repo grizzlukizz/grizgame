@@ -159,6 +159,7 @@ namespace Zone04
             string reason=StationUnavailable(station);
             if(reason.Length>0) { Announce(reason); return; }
             int cost=StationPrice(station);
+            float previousReloadDuration=ReloadDuration;
             bool bought=station.Kind switch {
                 StationKind.Power=>economy.TryPower(),
                 StationKind.Calibration=>economy.TryUpgrade(weaponId),
@@ -201,10 +202,10 @@ namespace Zone04
                     dashCooldown*=.80f;
                     break;
                 case StationKind.Calibration:
-                    reloadTimer=0;
                     result=Weapons[weaponId].Name+" · МК "+economy.Tier(weaponId);
                     break;
             }
+            if(reloadTimer>0) reloadTimer*=ReloadDuration/previousReloadDuration;
             Sound(station.Kind==StationKind.Power?"wave":"pickup");
             Announce(result+"  −"+cost+" очков");
         }

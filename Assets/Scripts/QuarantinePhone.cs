@@ -51,6 +51,8 @@ namespace Zone04
         {
             if(phoneSignal.Ready(wave))
                 return "E  Ответить · тебе +14% урона, зомби +10% скорости и +8% урона";
+            if(story!=null && phoneSignal.Calls>0)
+                return "Таксофон · звонок принят";
             return "Таксофон · следующий звонок на волне "+phoneSignal.NextWave(wave);
         }
 

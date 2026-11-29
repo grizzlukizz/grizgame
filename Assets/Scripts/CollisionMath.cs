@@ -4,12 +4,12 @@ namespace Zone04
 {
     internal static class CollisionMath
     {
-        // Return the first contact fraction, or 1 when the segment has no earlier hit.
+        // Positive infinity distinguishes a miss from contact at the end of the segment.
         public static float Box(float ax,float ay,float dx,float dy,float left,float bottom,float right,float top)
         {
             float enter=0,exit=1;
             return Slab(ax,dx,left,right,ref enter,ref exit) &&
-                   Slab(ay,dy,bottom,top,ref enter,ref exit) ? enter : 1;
+                   Slab(ay,dy,bottom,top,ref enter,ref exit) ? enter : float.PositiveInfinity;
         }
 
         private static bool Slab(float a,float delta,float min,float max,ref float enter,ref float exit)
@@ -46,9 +46,9 @@ namespace Zone04
             if(c<=0) return 0;
             float q=dx*dx+dy*dy,dot=x*dx+y*dy;
             float h=dot*dot-q*c;
-            if(q<=0 || h<0) return 1;
+            if(q<=0 || h<0) return float.PositiveInfinity;
             float t=(-dot-(float)Math.Sqrt(h))/q;
-            return t>=0 && t<1 ? t : 1;
+            return t>=0 && t<=1 ? t : float.PositiveInfinity;
         }
     }
 }

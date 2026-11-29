@@ -208,9 +208,18 @@ namespace Zone04
             return cursor;
         }
 
-        public Vector2 Guide(Vector2 start, Vector2 target, float radius)
+        public Vector2 Guide(Vector2 start, Vector2 target, float radius, float attackDistance)
         {
-            if (FirstCover(start,target,radius)>=1) return target;
+            float first=FirstCover(start,target,radius);
+            if (first>=1) return target;
+
+            Vector2 delta=target-start;
+            float gap=delta.magnitude;
+            if (gap>0 && FirstCover(start,target)>=1)
+            {
+                float approach=Mathf.Max(0,1-attackDistance/gap);
+                if (approach<first) return start+delta*approach;
+            }
             QuarantineNavigation routes = radius>.55f
                 ? heavyRoutes ??= new QuarantineNavigation(this,.72f)
                 : regularRoutes ??= new QuarantineNavigation(this,.53f);
@@ -250,9 +259,12 @@ namespace Zone04
             return next;
         }
 
-        public float FirstCover(Vector2 a,Vector2 b,float radius=0)
+        public float FirstCover(Vector2 a,Vector2 b,float radius=0) =>
+            Mathf.Min(1,FirstImpact(a,b,radius));
+
+        public float FirstImpact(Vector2 a,Vector2 b,float radius=0)
         {
-            float best=1;
+            float best=float.PositiveInfinity;
             foreach(Rect r in obstacles) best=Mathf.Min(best,Entry(Expand(r,radius),a,b));
             return best;
         }
