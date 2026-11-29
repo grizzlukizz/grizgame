@@ -145,16 +145,16 @@ namespace Zone04
         {
             Vector2 point=Project(target,1.91f,scale);
             float w=Screen.width/scale,h=Screen.height/scale;
-            float x=Mathf.Clamp(point.x,36,w-36), y=Mathf.Clamp(point.y,top,h-153);
+            float x=Mathf.Clamp(point.x,36,w-36), y=Mathf.Clamp(point.y,top,h-197);
             Fill(new Rect(x-6,y-6,12,12),color);
             if(point.x!=x || point.y!=y)
                 GUI.Label(new Rect(x-27,y+4,70,24),$"{Vector2.Distance(position,target):0} м",small);
         }
 
-        private void DrawContractMap(Rect r)
+        private void DrawContractMap(Rect area,float scale)
         {
             if(HasFieldPoint)
-                Fill(new Rect(r.x+73+fieldPoint.x*1.42f,r.y+95-fieldPoint.y*1.31f,6,6),ContractGreen);
+                MarkMap(area,fieldPoint,6*scale,ContractGreen);
         }
     }
 }

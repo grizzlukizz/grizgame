@@ -80,10 +80,9 @@ namespace Zone04
             GUI.Label(new Rect(rect.x+7,rect.y,rect.width-12,rect.height),label,small);
         }
 
-        private void DrawPhoneOnMap(Rect mapRect)
+        private void DrawPhoneOnMap(Rect area,float scale)
         {
-            var r=new Rect(mapRect.x+73+phonePosition.x*1.42f,mapRect.y+95-phonePosition.y*1.31f,6,6);
-            Fill(r,phoneSignal.Ready(wave)?PhoneColor:Models.Tint("9D89B7"));
+            MarkMap(area,phonePosition,6*scale,phoneSignal.Ready(wave)?PhoneColor:Models.Tint("9D89B7"));
         }
     }
 }

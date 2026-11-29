@@ -209,16 +209,14 @@ namespace Zone04
             DrawObjectiveMarker(StoryTarget,StoryViolet,scale,MainRadioVisible && LogRadioVisible?245:199);
         }
 
-        private void DrawStoryMap(Rect r)
+        private void DrawStoryMap(Rect area,float scale)
         {
             if(story==null || story.Complete) return;
-            Vector2 t=StoryTarget;
-            Fill(new Rect(r.x+72+t.x*1.42f,r.y+94-t.y*1.31f,8,8),StoryViolet);
+            MarkMap(area,StoryTarget,8*scale,StoryViolet);
             for(int i=0;i<StoryLogs.Length;i++)
             {
                 if(storyLogModels[i]==null) continue;
-                Vector2 point=StoryLogs[i].Point;
-                Fill(new Rect(r.x+74+point.x*1.42f,r.y+96-point.y*1.31f,5,5),Gold);
+                MarkMap(area,StoryLogs[i].Point,5*scale,Gold);
             }
         }
     }

@@ -5,7 +5,7 @@ namespace Zone04
 {
     public sealed partial class Quarantine : MonoBehaviour
     {
-        private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory, Settings }
+        private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory, Settings, TacticalMap }
         private enum ShotVisual { Tracer, Acid, Pulse, Frost }
 
         private sealed class Enemy
@@ -21,7 +21,7 @@ namespace Zone04
         private sealed class Projectile
         {
             public Transform Model;
-            public Vector2 Position, Velocity;
+            public Vector2 Position, Velocity, Origin;
             public float Life, Damage;
             public ShotVisual Visual;
             public bool Penetrates, HitRecorded;
@@ -90,21 +90,22 @@ namespace Zone04
         private WavePattern wavePattern;
         private int burstRemaining;
         private int projectilesFired, projectilesHit, contractsWon;
-        private float hitMarkerUntil;
+        private float hitMarkerUntil, damageIndicatorUntil;
+        private Vector2 damageDirection;
         private Color hitMarkerColor;
         private ExtractionMission extraction;
         private Vector2 evacuationPoint;
         private float raidTimer, hurtFlash, maxHp, fallTime;
         private bool suppressShotUntilRelease;
         private float displayGrace;
-        private int difficulty=1, wave, remaining, kills, best, weaponId, magazine, ammo;
+        private int difficulty=1, wave, remaining, kills, best, ammo;
         private float hp, spawnTimer, rest, shotTimer, reloadTimer, elapsed, dashReady, dashTime;
         private float speed, armor, dashCooldown, bodyYaw, aimYaw, recoil;
         private int ActiveEnemyLimit => story!=null ? 8+3*story.Current.Pressure+2*difficulty
             : extraction!=null && extraction.Open ? 34 : HordeRules.ActiveLimit(wave,difficulty);
-        private int MagazineCapacity => Weapons[weaponId].Capacity + economy.Tier(weaponId)*3;
-        private float ReloadDuration => Weapons[weaponId].Reload * (quickHands ? .74f : 1) *
-            (1-economy.Tier(weaponId)*.05f);
+        private int MagazineCapacity => CapacityFor(ActiveWeapon);
+        private float ReloadDuration => Weapons[ActiveWeapon].Reload * (quickHands ? .74f : 1) *
+            (1-economy.Tier(ActiveWeapon)*.05f);
         private Vector2 position, dashStart, dashDirection, aim=Vector2.up;
         private float dashLength;
         private bool showMap=true, seedEditing;
@@ -209,7 +210,8 @@ namespace Zone04
             arenaContents=Models.Node(null,"Match",Vector3.zero);
             map=new QuarantineMap(arenaContents,randomMap,fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):0));
             player=new ActorModel(arenaContents,"Scout",0,true);
-            player.Equip(0);
+            loadout=new WeaponLoadout(0,Weapons[0].Capacity);
+            player.Equip(ActiveWeapon);
             generated=randomMap;
             story=storyMode ? new SignalMission() : null;
             extraction=!storyMode && extractionEnabled ? new ExtractionMission() : null;
@@ -221,9 +223,10 @@ namespace Zone04
             wavePattern=WavePattern.Standard;
             burstRemaining=0;
             projectilesFired=projectilesHit=contractsWon=0;
-            hitMarkerUntil=0;
-            wave=remaining=kills=weaponId=0;
-            maxHp=hp=100; magazine=Weapons[0].Capacity; ammo=104;
+            hitMarkerUntil=damageIndicatorUntil=0;
+            waypoint=null;
+            wave=remaining=kills=0;
+            maxHp=hp=100; ammo=104;
             ResetEnemyGrid();
             SetupStations();
             SetupPhone();
@@ -262,6 +265,10 @@ namespace Zone04
             }
             else if (state==ScreenState.Settings && Input.GetKeyDown(KeyCode.Escape))
                 state=settingsBack;
+            else if (state==ScreenState.TacticalMap)
+            {
+                if(Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.Escape)) CloseTacticalMap();
+            }
             else if (state==ScreenState.Pause && Input.GetKeyDown(KeyCode.Escape))
             {
                 suppressShotUntilRelease=true;
@@ -276,8 +283,8 @@ namespace Zone04
                     suppressShotUntilRelease=true;
                     state=ScreenState.Pause;
                 }
-                else
-                    Tick(Mathf.Min(.05f,Time.deltaTime));
+                else if(Input.GetKeyDown(KeyCode.M)) state=ScreenState.TacticalMap;
+                else Tick(Mathf.Min(.05f,Time.deltaTime));
             }
 
             if(state==ScreenState.Defeat)
@@ -365,15 +372,8 @@ namespace Zone04
             player.Root.position=World(position);
             shotTimer=Mathf.Max(0,shotTimer-dt);
             recoil=Mathf.Max(0,recoil-dt*7);
-            if (reloadTimer>0)
-            {
-                reloadTimer-=dt;
-                if (reloadTimer<=0)
-                {
-                    int amount=Mathf.Min(ammo,MagazineCapacity-magazine);
-                    magazine+=amount; ammo-=amount;
-                }
-            }
+            ReadWeaponSwitch();
+            UpdateReload(dt);
             if (Input.GetKeyDown(KeyCode.R)) Reload();
             if ((burstRemaining>0 || Input.GetMouseButton(0)) && !suppressShotUntilRelease && !dashing &&
                 reloadTimer<=0 && shotTimer<=0)
@@ -425,9 +425,19 @@ namespace Zone04
             Sound("dash");
         }
 
+        private void UpdateReload(float dt)
+        {
+            if(reloadTimer<=0) return;
+            reloadTimer=Mathf.Max(0,reloadTimer-dt);
+            if(reloadTimer>0) return;
+            int amount=Mathf.Min(ammo,MagazineCapacity-Magazine);
+            Magazine+=amount;
+            ammo-=amount;
+        }
+
         private void Reload()
         {
-            if (reloadTimer<=0 && ammo>0 && magazine<MagazineCapacity)
+            if (reloadTimer<=0 && ammo>0 && Magazine<MagazineCapacity)
             {
                 reloadTimer=ReloadDuration;
                 burstRemaining=0;
@@ -437,15 +447,15 @@ namespace Zone04
 
         private void TryFire()
         {
-            if (magazine==0) { Reload(); return; }
-            Weapon w=Weapons[weaponId];
-            if (burstRemaining==0) burstRemaining=Mathf.Min(w.Burst,magazine);
+            if (Magazine==0) { Reload(); return; }
+            Weapon w=Weapons[ActiveWeapon];
+            if (burstRemaining==0) burstRemaining=Mathf.Min(w.Burst,Magazine);
             burstRemaining--;
-            magazine--;
+            Magazine--;
             string sound=w.Slows?"frost":w.Penetrates?"pulse":w.Pellets>1?"scatter":w.Burst>1?"burst":"shot";
             Sound(sound,.8f);
             shotTimer=burstRemaining>0?.082f:w.Delay;
-            int tier=economy.Tier(weaponId);
+            int tier=economy.Tier(ActiveWeapon);
             recoil=1;
             projectilesFired+=w.Pellets;
             for (int i=0;i<w.Pellets;i++)
@@ -478,7 +488,7 @@ namespace Zone04
                 Models.VisualOnly(model);
                 shot=new Projectile { Model=model, Visual=visual };
             }
-            shot.Position=start;
+            shot.Origin=shot.Position=start;
             shot.Velocity=direction*speedValue;
             shot.Life=range/speedValue;
             shot.Damage=power;
@@ -529,7 +539,7 @@ namespace Zone04
                 {
                     if(CircleHit(shot.Position,delta,position,.46f)<stop)
                     {
-                        Hurt(shot.Damage);
+                        Hurt(shot.Damage,shot.Origin);
                         return false;
                     }
                 }
@@ -802,7 +812,7 @@ namespace Zone04
                     if(Vector2.Distance(position,e.Position)<=reach && map.FirstCover(e.Position,position)>=1)
                     {
                         e.Charge=0;
-                        Hurt(e.Kind==EnemyKind.Boss?28:21);
+                        Hurt(e.Kind==EnemyKind.Boss?28:21,e.Position);
                     }
                 }
                 else if(e.Windup>0)
@@ -845,7 +855,7 @@ namespace Zone04
                             }
                         }
                         else if(gap<=reach && clear)
-                            Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10);
+                            Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10,e.Position);
                     }
                 }
                 else if(e.Cooldown<=0 && clear && gap<=(ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach))
@@ -891,7 +901,7 @@ namespace Zone04
             }
             Sound("volatile",.75f);
             if((enemy.Position-position).sqrMagnitude<=3.2f*3.2f && map.FirstCover(enemy.Position,position)>=1)
-                Hurt(32);
+                Hurt(32,enemy.Position);
         }
 
         private void Kill(Enemy e)
@@ -907,10 +917,12 @@ namespace Zone04
                 Drop(e.Position,boss?64:14,boss?30:0);
         }
 
-        private void Hurt(float amount)
+        private void Hurt(float amount,Vector2 source)
         {
             if(hurtFlash>.10f) return;
             hurtFlash=.24f;
+            damageDirection=(source-position).normalized;
+            damageIndicatorUntil=elapsed+.65f;
             Sound("hit");
             hp=Mathf.Max(0,hp-amount*(.78f+.28f*difficulty)*armor*phoneSignal.ZombieDamage);
             if(hp>0) return;
@@ -1058,6 +1070,11 @@ namespace Zone04
 
         private void DrawScreen(float w,float h,float scale)
         {
+            if(state==ScreenState.TacticalMap)
+            {
+                DrawTacticalMap(w,h,scale);
+                return;
+            }
             if(state==ScreenState.Settings)
             {
                 Fill(new Rect(0,0,w,h),new Color(.03f,.08f,.14f,.74f));
@@ -1079,6 +1096,9 @@ namespace Zone04
                 if(story!=null) DrawStoryMarker(scale);
                 else if(HasFieldPoint) DrawObjectiveMarker(fieldPoint,ContractGreen,scale,extraction==null?194:252);
                 else if(extraction!=null && extraction.Open) DrawObjectiveMarker(evacuationPoint,Mint,scale);
+                if(waypoint.HasValue && (waypoint.Value-position).sqrMagnitude>1)
+                    DrawObjectiveMarker(waypoint.Value,Pale,scale,263);
+                DrawDamageDirection(scale);
                 if(hurtFlash>0 && !reducedFlashes)
                 {
                     var flash=new Color(.67f,.11f,.08f,hurtFlash*1.7f);
@@ -1288,13 +1308,7 @@ namespace Zone04
             string dash=elapsed>=dashReady?"Пробел · Рывок готов":$"Рывок через {dashReady-elapsed:0.0} с";
             GUI.Label(new Rect(x+16,h-58,248,23),dash,small);
 
-            x=w-300;
-            Panel(new Rect(x,h-105,278,83),Gold);
-            GUI.Label(new Rect(x+16,h-96,241,26),Weapons[weaponId].Name+
-                (economy.Tier(weaponId)>0?" · МК "+economy.Tier(weaponId):""),small);
-            GUI.Label(new Rect(x+16,h-72,241,31),reloadTimer>0?"Перезарядка":$"{magazine:00} / {ammo:000}   [R]",text);
-            Meter(new Rect(x+16,h-36,245,4),reloadTimer>0?1-reloadTimer/ReloadDuration:(float)magazine/MagazineCapacity,
-                magazine==0 && reloadTimer<=0?Models.Tint("F29288"):Gold);
+            DrawLoadout(w-326,h-151);
 
             if(showMap) DrawMap(w);
             Station station=NearbyStation();
@@ -1320,10 +1334,13 @@ namespace Zone04
                     int cost=StationPrice(station);
                     string detail=unavailable.Length>0?unavailable:
                         cost+(cost>economy.Points?" очков · не хватает":" очков");
-                    hint="E   "+StationTitle(station)+"  ·  "+detail;
+                    string purchase=station.Kind==StationKind.Weapon || station.Kind==StationKind.Case
+                        ? loadout.Count==WeaponLoadout.SlotCount?$" · Замена слота {loadout.ActiveSlot+1}":" · Второе оружие"
+                        : "";
+                    hint="E   "+StationTitle(station)+"  ·  "+detail+(unavailable.Length==0?purchase:"");
                     if(supply!=null) hint+="     F  Припасы";
                 }
-                var r=new Rect(w/2-318,h-151,636,34);
+                var r=new Rect(w/2-335,h-194,670,34);
                 Panel(r,Gold);
                 GUI.Label(new Rect(r.x+12,r.y+5,r.width-24,25),hint,small);
             }
@@ -1334,39 +1351,23 @@ namespace Zone04
         {
             var r=new Rect(w-175,22,153,171);
             Panel(r,Mint);
-            GUI.Label(new Rect(r.x+10,r.y+8,133,22),"КАРТА  /  ESC ПАУЗА",small);
-            Fill(new Rect(r.x+10,r.y+36,133,125),Models.Tint("2C4251"));
-            Color road=Models.Tint("506779");
-            foreach(float line in map.Layout.Vertical)
-                Fill(new Rect(r.x+76+(line-map.Layout.RoadWidth/2)*1.42f,r.y+38,
-                    map.Layout.RoadWidth*1.42f,120),road);
-            foreach(float line in map.Layout.Horizontal)
-                Fill(new Rect(r.x+11,r.y+98-(line+map.Layout.RoadWidth/2)*1.31f,130,
-                    map.Layout.RoadWidth*1.31f),road);
-            foreach(Rect cover in map.CoverAreas)
-                Fill(new Rect(r.x+76+cover.x*1.42f,r.y+98-cover.yMax*1.31f,
-                    cover.width*1.42f,cover.height*1.31f),Models.Tint("637387"));
-            if(extraction!=null && extraction.Open)
-                Fill(new Rect(r.x+73+evacuationPoint.x*1.42f,r.y+95-evacuationPoint.y*1.31f,7,7),Gold);
-            foreach(Station station in stations)
-                Fill(new Rect(r.x+75+station.Position.x*1.42f,r.y+97-station.Position.y*1.31f,
-                    3,3),station.RequiresPower && !economy.Powered?Pale:Gold);
-            DrawPhoneOnMap(r);
-            DrawStoryMap(r);
-            DrawContractMap(r);
-            foreach(Supply supply in supplies)
-                if(supply.Credits>0)
-                    Fill(new Rect(r.x+74+supply.Position.x*1.42f,r.y+96-supply.Position.y*1.31f,
-                        5,5),Models.Tint("E8B7F8"));
-            foreach(Enemy enemy in enemies)
-            {
-                float x=r.x+76+enemy.Position.x*1.42f,y=r.y+98-enemy.Position.y*1.31f;
-                bool elite=HordeRules.IsElite(enemy.Kind);
-                bool hunt=fieldContract!=null && fieldContract.Kind==ContractKind.Hunt;
-                float size=enemy.Kind==EnemyKind.Boss?5:3;
-                Fill(new Rect(x,y,size,size),hunt && elite?ContractGreen:elite?Gold:EnemyMarker);
-            }
-            Fill(new Rect(r.x+74+position.x*1.42f,r.y+96-position.y*1.31f,5,5),Mint);
+            GUI.Label(new Rect(r.x+10,r.y+8,133,22),"КАРТА · M",small);
+            DrawArenaMap(new Rect(r.x+10,r.y+36,133,125),false);
+        }
+
+        private void DrawDamageDirection(float scale)
+        {
+            if(elapsed>=damageIndicatorUntil || damageDirection.sqrMagnitude<.001f) return;
+            Vector2 origin=Project(position,.82f,scale);
+            Vector2 direction=(Project(position+damageDirection,.82f,scale)-origin).normalized;
+            Vector2 mark=origin+direction*47;
+            float angle=Mathf.Atan2(direction.y,direction.x)*Mathf.Rad2Deg;
+            Matrix4x4 original=GUI.matrix;
+            GUIUtility.RotateAroundPivot(angle,mark);
+            Color color=LowAmmo;
+            color.a=Mathf.Clamp01((damageIndicatorUntil-elapsed)/.25f);
+            Fill(new Rect(mark.x-2,mark.y-14,4,28),color);
+            GUI.matrix=original;
         }
 
         private string WavePatternName() => wavePattern switch {

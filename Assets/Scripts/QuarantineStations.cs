@@ -138,7 +138,7 @@ namespace Zone04
             StationKind.Power=>RunEconomy.PowerPrice,
             StationKind.Armor=>1150,
             StationKind.Mobility=>1250,
-            StationKind.Calibration=>economy.UpgradePrice(weaponId),
+            StationKind.Calibration=>economy.UpgradePrice(ActiveWeapon),
             _=>760
         };
 
@@ -147,14 +147,14 @@ namespace Zone04
             if(station.RequiresPower && !economy.Powered) return "Нужно питание";
             switch(station.Kind)
             {
-                case StationKind.Weapon: if(station.Weapon==weaponId) return "Уже в руках"; break;
+                case StationKind.Weapon: if(loadout.Owns(station.Weapon)) return "Уже в комплекте"; break;
                 case StationKind.Power: if(economy.Powered) return "Питание подано"; break;
                 case StationKind.Ammo: if(ammo>=MaxReserve) return "Запас полон"; break;
                 case StationKind.Medkit: if(hp>=maxHp) return "Здоровье полное"; break;
                 case StationKind.Armor: if(plated) return "Уже куплен"; break;
                 case StationKind.Mobility: if(quickHands) return "Уже куплен"; break;
                 case StationKind.Calibration:
-                    if(economy.Tier(weaponId)>=RunEconomy.MaxTier) return "Оружие доработано до предела";
+                    if(economy.Tier(ActiveWeapon)>=RunEconomy.MaxTier) return "Оружие доработано до предела";
                     break;
             }
             return "";
@@ -168,7 +168,7 @@ namespace Zone04
             float previousReloadDuration=ReloadDuration;
             bool bought=station.Kind switch {
                 StationKind.Power=>economy.TryPower(),
-                StationKind.Calibration=>economy.TryUpgrade(weaponId),
+                StationKind.Calibration=>economy.TryUpgrade(ActiveWeapon),
                 _=>economy.TrySpend(cost)
             };
             if(!bought) { Announce("Не хватает "+(cost-economy.Points)+" очков"); return; }
@@ -179,8 +179,7 @@ namespace Zone04
                     EquipPurchasedWeapon(station.Weapon);
                     break;
                 case StationKind.Case:
-                    int stock=Random.Range(0,Weapons.Length-1);
-                    if(stock>=weaponId) stock++;
+                    int stock=loadout.UnownedAt(Random.Range(0,Weapons.Length-loadout.Count),Weapons.Length);
                     EquipPurchasedWeapon(stock);
                     result=Weapons[stock].Name;
                     break;
@@ -208,7 +207,7 @@ namespace Zone04
                     dashCooldown*=.80f;
                     break;
                 case StationKind.Calibration:
-                    result=Weapons[weaponId].Name+" · МК "+economy.Tier(weaponId);
+                    result=Weapons[ActiveWeapon].Name+" · МК "+economy.Tier(ActiveWeapon);
                     break;
             }
             if(reloadTimer>0) reloadTimer*=ReloadDuration/previousReloadDuration;
@@ -233,15 +232,5 @@ namespace Zone04
             }
         }
 
-        private void EquipPurchasedWeapon(int index)
-        {
-            // Keep the ammo left in the old gun. Each new weapon includes a magazine.
-            ammo=Mathf.Min(MaxReserve,ammo+magazine);
-            weaponId=index;
-            burstRemaining=0;
-            magazine=MagazineCapacity;
-            reloadTimer=0;
-            player.Equip(weaponId);
-        }
     }
 }

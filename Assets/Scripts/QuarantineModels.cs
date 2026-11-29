@@ -79,6 +79,7 @@ namespace Zone04
         public readonly Transform Root;
         private readonly Transform hips, torso, head, leftArm, rightArm, leftLeg, rightLeg;
         private Transform weapon;
+        private Dictionary<int,Transform> weaponModels;
         private float cycle;
         private readonly bool human;
         private readonly float baseScale;
@@ -196,13 +197,15 @@ namespace Zone04
 
         public void Equip(int index)
         {
-            if (weapon != null)
+            if(weapon!=null) weapon.gameObject.SetActive(false);
+            weaponModels??=new Dictionary<int,Transform>();
+            if(!weaponModels.TryGetValue(index,out weapon))
             {
-                weapon.gameObject.SetActive(false);
-                Object.Destroy(weapon.gameObject);
+                weapon=Models.Node(torso,"Weapon",new Vector3(.22f,.29f,.49f));
+                BuildWeapon(weapon,index);
+                weaponModels.Add(index,weapon);
             }
-            weapon = Models.Node(torso,"Weapon",new Vector3(.22f,.29f,.49f));
-            BuildWeapon(weapon,index);
+            weapon.gameObject.SetActive(true);
         }
 
         public static void BuildWeapon(Transform weapon,int index)
