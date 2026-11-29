@@ -17,7 +17,7 @@ namespace Zone04
         }
 
         private const int MaxReserve=240;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280};
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -232,6 +232,7 @@ namespace Zone04
             // Keep the ammo left in the old gun. Each new weapon includes a magazine.
             ammo=Mathf.Min(MaxReserve,ammo+magazine);
             weaponId=index;
+            burstRemaining=0;
             magazine=MagazineCapacity;
             reloadTimer=0;
             player.Equip(weaponId);

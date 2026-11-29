@@ -54,7 +54,7 @@ namespace Zone04
                 if(cell<0 || !open[cell] || (reachable && distance[cell]<0)) continue;
                 Vector2 target=Center(cell);
                 float gap=(target-point).sqrMagnitude;
-                if(reachable && gap<.025f) continue;
+                if(reachable && gap<.000001f) continue;
                 float cost=gap+(reachable?distance[cell]*7:0);
                 if(cost>=score || map.FirstCover(point,target,clearance)<1) continue;
                 chosen=cell;

@@ -7,18 +7,30 @@ namespace Zone04
         private static readonly Vector2[] StorySites={
             new(-14,2),new(-24,-12),new(23,-16),new(18,27),new(34,32)
         };
+        private static readonly (Vector2 Point,string Message)[] StoryLogs={
+            (new(-30,12),"Патруль: Часть жителей укрылась в старом госпитале. На крыше оставили сигнальные огни."),
+            (new(36,-24),"Техник: Ретранслятор отключился после скачка напряжения. Запасную батарею спрятали у западной дороги."),
+            (new(-6,31),"Пилот: Маршрут к госпиталю свободен. Успеем забрать людей, если получим координаты.")
+        };
         private static readonly Color StoryViolet=Models.Tint("DBB6FF");
         private SignalMission story;
         private Transform storyMarker;
         private GameObject storyDefenseRing;
+        private readonly Transform[] storyLogModels=new Transform[StoryLogs.Length];
+        private int storyLogsFound, lastStoryLog;
+        private float storyLogUntil;
         private float storySpawnTimer, bossArrival, radioUntil;
         private bool storyBossSpawned, storyBossDefeated;
 
         private Vector2 StoryTarget => StorySites[story.Current.Site];
+        private bool MainRadioVisible => story!=null && !story.Complete && elapsed<radioUntil;
+        private bool LogRadioVisible => story!=null && !story.Complete && elapsed<storyLogUntil;
 
         private void SetupStory()
         {
             storySpawnTimer=6;
+            storyLogsFound=0;
+            storyLogUntil=0;
             bossArrival=0;
             storyBossSpawned=storyBossDefeated=false;
             economy.Credit(180);
@@ -38,16 +50,43 @@ namespace Zone04
             }
             storyMarker=Models.Node(arenaContents,"Current objective",Vector3.zero);
             storyDefenseRing=Models.Node(storyMarker,"Defense area",Vector3.zero).gameObject;
-            for(int i=0;i<36;i++)
+            BuildGroundRing(storyDefenseRing.transform,SignalMission.DefenseRadius,36,"D7BAFF","A68BD5");
+            for(int i=0;i<StoryLogs.Length;i++)
             {
-                float angle=i*Mathf.PI/18;
-                Transform mark=Models.Block(storyDefenseRing.transform,"Boundary light",
-                    new Vector3(Mathf.Sin(angle)*SignalMission.DefenseRadius,.065f,Mathf.Cos(angle)*SignalMission.DefenseRadius),
-                    .67f,.048f,.13f,i%2==0?"D7BAFF":"A68BD5");
-                mark.localRotation=Quaternion.Euler(0,angle*Mathf.Rad2Deg,0);
-                Models.VisualOnly(mark);
+                Transform tape=Models.Node(arenaContents,"Radio log "+(i+1),World(StoryLogs[i].Point));
+                Models.Block(tape,"Locker",new Vector3(0,.35f,0),.66f,.60f,.50f,"6B7C89");
+                Models.VisualOnly(Models.Block(tape,"Recorder",new Vector3(0,.68f,.05f),.48f,.14f,.27f,"F3C886"));
+                storyLogModels[i]=tape;
             }
             RefreshStory();
+        }
+
+        private int NearbyStoryLog()
+        {
+            if(story==null || story.Complete) return -1;
+            for(int i=0;i<StoryLogs.Length;i++)
+            {
+                Vector2 point=StoryLogs[i].Point;
+                if(storyLogModels[i]!=null && (position-point).sqrMagnitude<=4 && map.FirstCover(position,point)>=1)
+                    return i;
+            }
+            return -1;
+        }
+
+        private bool UseStoryLog()
+        {
+            int log=NearbyStoryLog();
+            if(log<0) return false;
+            Destroy(storyLogModels[log].gameObject);
+            storyLogModels[log]=null;
+            storyLogsFound++;
+            lastStoryLog=log;
+            storyLogUntil=elapsed+9;
+            economy.Credit(180);
+            Drop(position,18,12);
+            Sound("contract",.65f);
+            Announce($"Радиозапись {storyLogsFound}/{StoryLogs.Length} · +180 очков");
+            return true;
         }
 
         private bool StoryInteractable()
@@ -112,8 +151,10 @@ namespace Zone04
             int limit=5+2*stage+2*difficulty;
             if(storySpawnTimer>0 || enemies.Count>=limit || !FindSpawn(out Vector2 point)) return;
             float roll=Random.value;
-            EnemyKind kind=stage>=4 && roll<.12f ? EnemyKind.Caller
-                : stage>=3 && roll<.25f ? EnemyKind.Spitter
+            EnemyKind kind=stage>=4 && roll<.06f ? EnemyKind.Regenerator
+                : stage>=3 && roll<.14f ? EnemyKind.Bloater
+                : stage>=4 && roll<.19f ? EnemyKind.Caller
+                : stage>=3 && roll<.29f ? EnemyKind.Spitter
                 : stage>=2 && roll<.37f ? EnemyKind.Charger
                 : stage>=2 && roll<.55f ? EnemyKind.Armored
                 : roll<.74f ? EnemyKind.Runner : EnemyKind.Walker;
@@ -146,23 +187,21 @@ namespace Zone04
             GUI.Label(new Rect(x+13,62,386,25),hint,small);
             if(story.Current.Seconds>0)
                 Meter(new Rect(x+13,95,388,5),1-story.Remaining/story.Current.Seconds,StoryViolet);
-            if(!story.Complete && elapsed<radioUntil)
-            {
-                var message=new Rect(w/2-310,141,620,44);
-                Panel(message,StoryViolet);
-                GUI.Label(new Rect(message.x+10,message.y+6,message.width-20,35),story.Current.Radio,storyRadio);
-            }
+            if(MainRadioVisible) DrawRadio(w,141,story.Current.Radio,StoryViolet);
+            if(LogRadioVisible) DrawRadio(w,MainRadioVisible?189:141,StoryLogs[lastStoryLog].Message,Gold);
+        }
+
+        private void DrawRadio(float w,float y,string line,Color color)
+        {
+            var message=new Rect(w/2-310,y,620,44);
+            Panel(message,color);
+            GUI.Label(new Rect(message.x+10,message.y+6,message.width-20,35),line,storyRadio);
         }
 
         private void DrawStoryMarker(float scale)
         {
             if(story.Complete) return;
-            Vector2 point=Project(StoryTarget,1.91f,scale);
-            float w=Screen.width/scale,h=Screen.height/scale;
-            float x=Mathf.Clamp(point.x,36,w-36), y=Mathf.Clamp(point.y,135,h-133);
-            Fill(new Rect(x-6,y-6,12,12),StoryViolet);
-            if(point.x!=x || point.y!=y)
-                GUI.Label(new Rect(x-27,y+4,70,24),$"{Vector2.Distance(position,StoryTarget):0} м",small);
+            DrawObjectiveMarker(StoryTarget,StoryViolet,scale,MainRadioVisible && LogRadioVisible?245:199);
         }
 
         private void DrawStoryMap(Rect r)
@@ -170,6 +209,12 @@ namespace Zone04
             if(story==null || story.Complete) return;
             Vector2 t=StoryTarget;
             Fill(new Rect(r.x+72+t.x*1.42f,r.y+94-t.y*1.31f,8,8),StoryViolet);
+            for(int i=0;i<StoryLogs.Length;i++)
+            {
+                if(storyLogModels[i]==null) continue;
+                Vector2 point=StoryLogs[i].Point;
+                Fill(new Rect(r.x+74+point.x*1.42f,r.y+96-point.y*1.31f,5,5),Gold);
+            }
         }
     }
 }

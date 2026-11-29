@@ -1,0 +1,136 @@
+using UnityEngine;
+
+namespace Zone04
+{
+    public sealed partial class Quarantine
+    {
+        private static readonly Color ContractGreen=Models.Tint("94EBAA");
+        private FieldContract fieldContract;
+        private Transform fieldMarker;
+        private Vector2 fieldPoint;
+
+        private bool HasFieldPoint => fieldContract!=null && fieldContract.Kind!=ContractKind.Sweep;
+
+        private void BeginFieldContract()
+        {
+            if(wave<2 || wave%2!=0 || fieldContract!=null) return;
+
+            ContractKind kind=(ContractKind)HordeRules.Variant(map.Layout.Seed,wave,3);
+            if(kind!=ContractKind.Sweep && !FindContractPoint(out fieldPoint))
+                kind=ContractKind.Sweep;
+            fieldContract=new FieldContract(kind);
+            if(HasFieldPoint)
+            {
+                fieldMarker=Models.Node(arenaContents,"Field contract",World(fieldPoint));
+                Models.VisualOnly(Models.Block(fieldMarker,"Landing marker",new Vector3(0,.045f,0),
+                    1.35f,.10f,1.20f,"53AD84"));
+                Models.Block(fieldMarker,"Field equipment",new Vector3(0,.36f,0),.58f,.58f,.52f,"687E7C");
+                Models.VisualOnly(Models.Block(fieldMarker,"Signal",new Vector3(0,.69f,0),.49f,.10f,.44f,"94EBAA"));
+                if(kind==ContractKind.Relay)
+                    BuildGroundRing(fieldMarker,FieldContract.RelayRadius,20,"94EBAA","477D69");
+            }
+            Sound("phone",.3f);
+        }
+
+        private bool FindContractPoint(out Vector2 point)
+        {
+            int start=HordeRules.Variant(map.Layout.Seed,wave,32);
+            for(int i=0;i<64;i++)
+            {
+                float angle=(start+i*11)*Mathf.PI/16;
+                float distance=i<32?17:12;
+                point=position+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*distance;
+                if(!map.Blocked(point,FieldContract.RelayRadius+.1f) &&
+                    (point-phonePosition).sqrMagnitude>36 && point.sqrMagnitude>100)
+                    return true;
+            }
+            point=Vector2.zero;
+            return false;
+        }
+
+        private void BuildGroundRing(Transform root,float radius,int count,string primary,string secondary)
+        {
+            for(int i=0;i<count;i++)
+            {
+                float angle=i*Mathf.PI*2/count;
+                Transform mark=Models.Block(root,"Boundary light",
+                    new Vector3(Mathf.Sin(angle)*radius,.065f,Mathf.Cos(angle)*radius),
+                    .67f,.048f,.13f,i%2==0?primary:secondary);
+                mark.localRotation=Quaternion.Euler(0,angle*Mathf.Rad2Deg,0);
+                Models.VisualOnly(mark);
+            }
+        }
+
+        private bool NearFieldCache() =>
+            fieldContract!=null && fieldContract.Active && fieldContract.Kind==ContractKind.Cache &&
+            (position-fieldPoint).sqrMagnitude<=4 && map.FirstCover(position,fieldPoint)>=1;
+
+        private bool UseFieldCache() => NearFieldCache() && fieldContract.Recover();
+
+        private void UpdateFieldContract(float dt)
+        {
+            if(fieldContract==null) return;
+            fieldContract.Advance(dt,(position-fieldPoint).sqrMagnitude<=FieldContract.RelayRadius*FieldContract.RelayRadius);
+            if(fieldContract.Active) return;
+            if(fieldContract.Complete)
+            {
+                int points=fieldContract.Kind==ContractKind.Sweep?420:360;
+                economy.Credit(points);
+                contractsWon++;
+                Drop(position,24,14);
+                Announce($"Контракт выполнен · +{points} очков");
+                Sound("contract",.75f);
+            }
+            else Announce("Время контракта истекло");
+            ClearFieldContract();
+        }
+
+        private void ClearFieldContract()
+        {
+            fieldContract=null;
+            if(fieldMarker!=null)
+            {
+                fieldMarker.gameObject.SetActive(false);
+                Destroy(fieldMarker.gameObject);
+                fieldMarker=null;
+            }
+        }
+
+        private string ContractTitle() => fieldContract.Kind switch {
+            ContractKind.Cache=>"Полевой контракт · Вернуть груз",
+            ContractKind.Relay=>"Полевой контракт · Удержать связь",
+            _=>"Полевой контракт · Зачистка"
+        };
+
+        private void DrawContractHud(float w,float y)
+        {
+            if(fieldContract==null) return;
+            var bounds=new Rect(w/2-177,y,354,60);
+            Panel(bounds,ContractGreen);
+            GUI.Label(new Rect(bounds.x+11,y+7,332,22),ContractTitle(),small);
+            string task=fieldContract.Kind switch {
+                ContractKind.Cache=>$"{Vector2.Distance(position,fieldPoint):0} м до груза · E",
+                ContractKind.Relay=>$"Зона связи · {fieldContract.Progress:0.0} / {FieldContract.RelaySeconds:0} с",
+                _=>$"Устранено · {fieldContract.Progress:0} / {FieldContract.SweepKills}"
+            };
+            GUI.Label(new Rect(bounds.x+11,y+28,332,22),$"{task}   ·   {Mathf.CeilToInt(fieldContract.Remaining)} с",small);
+            Meter(new Rect(bounds.x+11,y+51,332,4),fieldContract.Progress/fieldContract.Goal,ContractGreen);
+        }
+
+        private void DrawObjectiveMarker(Vector2 target,Color color,float scale,float top=194)
+        {
+            Vector2 point=Project(target,1.91f,scale);
+            float w=Screen.width/scale,h=Screen.height/scale;
+            float x=Mathf.Clamp(point.x,36,w-36), y=Mathf.Clamp(point.y,top,h-153);
+            Fill(new Rect(x-6,y-6,12,12),color);
+            if(point.x!=x || point.y!=y)
+                GUI.Label(new Rect(x-27,y+4,70,24),$"{Vector2.Distance(position,target):0} м",small);
+        }
+
+        private void DrawContractMap(Rect r)
+        {
+            if(HasFieldPoint)
+                Fill(new Rect(r.x+73+fieldPoint.x*1.42f,r.y+95-fieldPoint.y*1.31f,6,6),ContractGreen);
+        }
+    }
+}

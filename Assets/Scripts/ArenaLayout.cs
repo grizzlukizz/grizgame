@@ -24,12 +24,15 @@ namespace Zone04
             }
         }
 
+        internal const int OriginalCoverCount=10;
         internal static readonly (string Name,float Width,float Depth,float Height,string Color)[] CoverModels = {
             ("Container",4,2.2f,2.24f,"437C81"), ("Bus",5.8f,2.05f,1.93f,"D5AD60"),
             ("Crates",4,2.2f,.92f,"A98158"), ("Planter",4.6f,2.2f,.65f,"8DA17C"),
             ("Warehouse",4.6f,3.2f,2.6f,"68759B"), ("Kiosk",3.2f,2.6f,2.04f,"BB7268"),
             ("Service truck",5.2f,2.2f,2.15f,"8B828E"), ("Generator",3.4f,2.45f,1.87f,"988668"),
-            ("Fountain",3.3f,3.1f,.67f,"779CA8"), ("Shelter",4.15f,2.5f,2.21f,"6A8994")
+            ("Fountain",3.3f,3.1f,.67f,"779CA8"), ("Shelter",4.15f,2.5f,2.21f,"6A8994"),
+            ("Derelict tram",6.1f,2.52f,2.37f,"9A5766"), ("Repair workshop",3.8f,3.3f,2.06f,"6A8B83"),
+            ("Checkpoint",3.7f,2.35f,1.84f,"777E96"), ("Forklift",2.5f,2.10f,1.57f,"C69757")
         };
 
         internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
@@ -125,6 +128,42 @@ namespace Zone04
                     0=>(x,z,36,0,0), 1=>(x,z,12,30,0), _=>(x,z,10,0,180)
                 });
             }
+            AddLandmarks();
+        }
+
+        private void AddLandmarks()
+        {
+            var rng=new Random(Seed ^ 0x461939);
+            int desired=Covers.Count+3+rng.Next(2);
+            for(int attempt=0;attempt<160 && Covers.Count<desired;attempt++)
+            {
+                var candidate=new Cover(rng.Next(-38,39),rng.Next(-38,39),
+                    rng.Next(OriginalCoverCount,CoverModels.Length),rng.Next(2)==0);
+                TryAddLandmark(candidate,3.25f);
+            }
+            // Dense districts can use the outer verges without blocking intersections.
+            int first=rng.Next(76);
+            for(int step=0;step<76 && Covers.Count<desired;step++)
+            {
+                int spot=(first+step)%76;
+                int kind=rng.Next(OriginalCoverCount,CoverModels.Length);
+                float along=-36+4*(spot%19);
+                float edge=spot/19%2==0?42:-42;
+                bool sideways=spot<38;
+                TryAddLandmark(sideways?new Cover(edge,along,kind,true):new Cover(along,edge,kind,false),2.55f);
+            }
+        }
+
+        private void TryAddLandmark(Cover candidate,float clearance)
+        {
+            if(candidate.DistanceSquared(0,0)<12.5f*12.5f || OnRoad(candidate)) return;
+            if(Caches.Exists(c=>candidate.DistanceSquared(c.X,c.Z)<2.8f*2.8f)) return;
+
+            // Leave space for the existing payphone approach and routes around old cover.
+            if(Covers.Exists(c=>
+                Math.Abs(c.X-candidate.X)<c.HalfX+candidate.HalfX+clearance &&
+                Math.Abs(c.Z-candidate.Z)<c.HalfZ+candidate.HalfZ+clearance)) return;
+            Covers.Add(candidate);
         }
 
         private bool OnRoad(Cover c)

@@ -82,14 +82,25 @@ namespace Zone04
         private float cycle;
         private readonly bool human;
         private readonly float baseScale;
+        private readonly int variant;
+        private readonly Transform mutation;
+        private static readonly string[] Coats={
+            "466845","AB584B","596A79","848C44","855C99","7F3F48","C48544","875545","58468A"
+        };
+        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f};
+        private static readonly string[] WeaponFinishes={
+            "5C8890","BD7B4B","7D9B9D","7F9C5D","9A8A55","6675AA","749B83","B06C5D","8573A3","4B9EB5"
+        };
 
         public ActorModel(Transform parent, string name, int variant, bool player)
         {
             human = player;
-            baseScale = variant == 5 ? 1.45f : variant == 2 || variant == 6 ? 1.17f : variant == 1 ? .89f : 1;
-            string[] coats = { "466845", "AB584B", "596A79", "848C44", "855C99", "7F3F48", "C48544" };
-            string coat = player ? "327583" : coats[variant];
-            string accent = player ? "76E2DF" : variant == 3 ? "BDEA6B" : variant == 4 ? "FF9ADD" : variant == 6 ? "FFD783" : "A7C486";
+            this.variant=variant;
+            baseScale = variant == 5 ? 1.45f : variant == 2 || variant == 6 || variant == 7 ? 1.17f : variant == 1 ? .89f : 1;
+            string coat = player ? "327583" : Coats[variant];
+            string accent = player ? "76E2DF" : variant switch {
+                3=>"BDEA6B",4=>"FF9ADD",6=>"FFD783",7=>"FFA866",8=>"C9A8FE",_=>"A7C486"
+            };
             string dark = player ? "253D48" : variant == 2 ? "404E5C" : "43413B";
             string skin = player ? "B78D68" : variant == 4 ? "C896BB" : "A4B67A";
 
@@ -129,6 +140,15 @@ namespace Zone04
                         new Vector3(.36f,.52f,.29f),accent);
             }
 
+            if(variant==7 || variant==8)
+            {
+                mutation=Models.Part(torso,variant==7?"Swollen core":"Regrowth tissue","bush",
+                    new Vector3(0,.28f,variant==7?.27f:-.23f),
+                    variant==7?new Vector3(.66f,.68f,.48f):new Vector3(.42f,.70f,.34f),accent);
+                for(int side=-1;side<=1;side+=2)
+                    Models.Part(torso,"Mutation","helmet",new Vector3(side*.32f,.52f,-.085f),
+                        new Vector3(.28f,.33f,.34f),accent);
+            }
             leftArm = Arm(-1, coat, dark, skin, accent);
             rightArm = Arm(1, coat, dark, skin, accent);
             leftLeg = Leg(-1, dark, coat);
@@ -171,10 +191,8 @@ namespace Zone04
 
         public static void BuildWeapon(Transform weapon,int index)
         {
-            float[] lengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f};
-            float length=lengths[index];
-            string[] finishes = { "5C8890", "BD7B4B", "7D9B9D", "7F9C5D", "9A8A55", "6675AA", "749B83", "B06C5D" };
-            Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,finishes[index]);
+            float length=WeaponLengths[index];
+            Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,WeaponFinishes[index]);
             Models.Block(weapon,"Stock",new Vector3(0,-.026f,-length*.41f),.15f,.20f,length*.25f,"273A44");
             Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,.18f,.17f,"353942");
             Transform muzzle = Models.Part(weapon,"Barrel","barrel", new Vector3(0,.023f,length*.41f),
@@ -188,6 +206,17 @@ namespace Zone04
             {
                 Models.Block(weapon,"Pump",new Vector3(0,-.028f,.29f),.18f,.15f,.25f,"634744");
                 Models.Block(weapon,"Tube",new Vector3(0,-.05f,.47f),.06f,.07f,.29f,"536273");
+            }
+            if (index == 8)
+            {
+                Models.Block(weapon,"Burst foregrip",new Vector3(0,-.10f,.28f),.12f,.23f,.14f,"4D4968");
+                Models.Block(weapon,"Reinforced stock",new Vector3(0,.037f,-.39f),.155f,.16f,.23f,"73669B");
+            }
+            if (index == 9)
+            {
+                Models.Block(weapon,"Energy housing",new Vector3(0,.019f,.32f),.20f,.19f,.43f,"466783");
+                for(int side=-1;side<=1;side+=2)
+                    Models.VisualOnly(Models.Block(weapon,"Pulse rail",new Vector3(side*.10f,.037f,.35f),.037f,.074f,.38f,"83EAEB"));
             }
             if (index == 3 || index == 5)
                 Models.Block(weapon,"Scope",new Vector3(0,.12f,.035f),.075f,.083f,.21f,"B3C3BD");
@@ -217,6 +246,8 @@ namespace Zone04
             float guard = human ? -61 : -29;
             leftArm.localRotation = Quaternion.Euler(guard-swing*13-attack*49+reload*50,0,-13);
             rightArm.localRotation = Quaternion.Euler(guard+swing*13-attack*59+reload*29,0,13);
+            if(mutation!=null)
+                mutation.localScale=Vector3.one*(variant==7 && attack<0?1.24f:1+Mathf.Sin(cycle*1.6f)*.07f);
             if (weapon != null)
                 weapon.localRotation = Quaternion.Euler(-recoil*11+reload*51,0,-reload*32);
         }

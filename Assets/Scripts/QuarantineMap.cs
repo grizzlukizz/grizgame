@@ -10,6 +10,12 @@ namespace Zone04
         public readonly ArenaLayout Layout;
         private readonly List<Rect> obstacles = new();
         private readonly List<Rect> phoneWalls = new();
+        private static readonly Vector2[] AttackOffsets={
+            new(1,0),new(.924f,.383f),new(.707f,.707f),new(.383f,.924f),
+            new(0,1),new(-.383f,.924f),new(-.707f,.707f),new(-.924f,.383f),
+            new(-1,0),new(-.924f,-.383f),new(-.707f,-.707f),new(-.383f,-.924f),
+            new(0,-1),new(.383f,-.924f),new(.707f,-.707f),new(.924f,-.383f)
+        };
         private QuarantineNavigation regularRoutes, heavyRoutes;
         internal IReadOnlyList<Rect> CoverAreas => obstacles;
 
@@ -65,9 +71,10 @@ namespace Zone04
             var area=new Rect(x-(rotated?depth:width)/2,z-(rotated?width:depth)/2,
                 rotated?depth:width,rotated?width:depth);
             obstacles.Add(area);
-            if(height>=1.9f) phoneWalls.Add(area);
+            if(height>=1.9f && kind<ArenaLayout.OriginalCoverCount) phoneWalls.Add(area);
             Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,definition.Color);
-            if(kind>=6) DetailCover(root,kind,width,depth,height);
+            if(kind>=ArenaLayout.OriginalCoverCount) DetailLandmark(root,kind,width,depth,height);
+            else if(kind>=6) DetailCover(root,kind,width,depth,height);
             if (kind==0 || kind==2)
             {
                 for (float strip = -width/2+.4f; strip < width/2; strip += .48f)
@@ -131,6 +138,45 @@ namespace Zone04
                 Models.Block(root,"Canopy",new Vector3(0,height+.07f,0),width+.12f,.14f,depth+.12f,"8DB1A9");
                 Models.Block(root,"Side window",new Vector3(0,1.45f,depth*.5f),width*.75f,.55f,.07f,"385B6C");
                 Models.Block(root,"Front stripe",new Vector3(0,1.91f,depth*.5f+.015f),width*.90f,.20f,.06f,"D6BF83");
+            }
+        }
+
+        private static void DetailLandmark(Transform root,int kind,float width,float depth,float height)
+        {
+            switch(kind)
+            {
+                case 10:
+                    Models.Block(root,"Roof trim",new Vector3(0,height,0),width,.16f,depth*.98f,"BBA9AF");
+                    for(int side=-1;side<=1;side+=2)
+                    for(int window=-2;window<=2;window++)
+                        Models.Block(root,"Tram window",new Vector3(window*1.02f,1.66f,side*depth*.5f),
+                            .82f,.52f,.045f,"375868");
+                    Models.Block(root,"Destination panel",new Vector3(width*.5f,1.96f,.03f),.07f,.22f,1.22f,"F2C897");
+                    break;
+                case 11:
+                    Models.Block(root,"Workshop awning",new Vector3(0,height+.02f,.23f),width+.12f,.17f,depth+.47f,"798B9A");
+                    Models.Block(root,"Rolled door",new Vector3(0,1.05f,depth*.5f),2.08f,1.64f,.085f,"374D5A");
+                    for(int i=0;i<5;i++)
+                        Models.Block(root,"Door rib",new Vector3(0,.41f+i*.29f,depth*.5f+.056f),
+                            2.08f,.071f,.045f,"536D73");
+                    break;
+                case 12:
+                    Models.Block(root,"Radio pole",new Vector3(-1.05f,height+.56f,-.59f),.075f,1.24f,.075f,"A0B3B7");
+                    Models.Block(root,"Antenna",new Vector3(-1.05f,height+1.1f,-.59f),1.1f,.07f,.08f,"8BB5AF");
+                    Models.Block(root,"Observation window",new Vector3(.27f,1.35f,depth*.5f),2.04f,.39f,.08f,"354B61");
+                    for(int i=-2;i<=2;i++)
+                        Models.Block(root,"Warning paint",new Vector3(.48f*i,.48f,depth*.5f),.23f,.23f,.08f,
+                            i%2==0?"EDC788":"414A58");
+                    break;
+                case 13:
+                    for(int side=-1;side<=1;side+=2)
+                    {
+                        Models.Block(root,"Lift rail",new Vector3(width*.44f,1.2f,side*.47f),.15f,2.19f,.12f,"454D53");
+                        Models.Block(root,"Fork",new Vector3(width*.44f,.25f,side*.47f),.37f,.13f,.17f,"3B4856");
+                        Models.Block(root,"Tire",new Vector3(-.58f,.37f,side*depth*.5f),.60f,.66f,.18f,"323C48");
+                    }
+                    Models.Block(root,"Cab visor",new Vector3(-.33f,height+.05f,0),1.19f,.14f,1.18f,"455866");
+                    break;
             }
         }
 
@@ -198,6 +244,7 @@ namespace Zone04
         {
             Vector2 target = new(Mathf.Clamp(start.x+delta.x,-Edge+radius,Edge-radius),
                                  Mathf.Clamp(start.y+delta.y,-Edge+radius,Edge-radius));
+            if((target-start).sqrMagnitude==0 || FirstCover(start,target,radius)>=1) return target;
             Vector2 cursor = start;
             Vector2 xOnly = new(target.x,start.y);
             float hit = FirstCover(cursor,xOnly,radius);
@@ -220,12 +267,31 @@ namespace Zone04
                 float approach=Mathf.Max(0,1-attackDistance/gap);
                 if (approach<first) return start+delta*approach;
             }
+            if(gap<5 && TryAttackPosition(start,target,radius,attackDistance,out Vector2 approachPoint))
+                return approachPoint;
+
             QuarantineNavigation routes = radius>.55f
                 ? heavyRoutes ??= new QuarantineNavigation(this,.72f)
                 : regularRoutes ??= new QuarantineNavigation(this,.53f);
             if (routes.TryGuide(start,target,radius,out Vector2 waypoint))
                 return waypoint;
             return Pursuit(start,target,radius);
+        }
+
+        private bool TryAttackPosition(Vector2 start,Vector2 target,float radius,float reach,out Vector2 approach)
+        {
+            approach=target;
+            float best=float.PositiveInfinity;
+            foreach(Vector2 offset in AttackOffsets)
+            {
+                Vector2 point=target+offset*reach;
+                float distance=(start-point).sqrMagnitude;
+                if(distance>=best || Blocked(point,radius) || FirstCover(point,target)<1 ||
+                    FirstCover(start,point,radius)<1) continue;
+                approach=point;
+                best=distance;
+            }
+            return best<float.PositiveInfinity;
         }
 
         public Vector2 Pursuit(Vector2 start,Vector2 target,float radius)
