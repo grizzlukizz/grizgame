@@ -5,7 +5,7 @@ namespace Zone04
 {
     public sealed partial class Quarantine : MonoBehaviour
     {
-        private enum ScreenState { Title, Playing, Pause, Defeat, Victory }
+        private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory }
         private enum EnemyKind { Walker, Runner, Armored, Spitter, Caller, Boss, Charger }
 
         private sealed class Enemy
@@ -86,7 +86,7 @@ namespace Zone04
         private string seedText="", seedError="";
         private string notice="";
         private float noticeUntil;
-        private GUIStyle headline, text, small, button, seedField;
+        private GUIStyle headline, text, small, button, seedField, storyRadio;
         private Texture2D white;
         private static readonly Color Ink=Models.Tint("182B43");
         private static readonly Color Mint=Models.Tint("83E8DD");
@@ -161,9 +161,15 @@ namespace Zone04
             StartMatch(true,seed);
         }
 
-        private void RetryMatch() => StartMatch(generated,map.Layout.Seed);
+        private void StartStory() => StartMatch(false,1521,true);
 
-        private void StartMatch(bool randomMap,int? fixedSeed=null)
+        private void RetryMatch()
+        {
+            if(story!=null) StartStory();
+            else StartMatch(generated,map.Layout.Seed);
+        }
+
+        private void StartMatch(bool randomMap,int? fixedSeed=null,bool storyMode=false)
         {
             if (arenaContents!=null)
             {
@@ -175,7 +181,8 @@ namespace Zone04
             player=new ActorModel(arenaContents,"Scout",0,true);
             player.Equip(0);
             generated=randomMap;
-            extraction=extractionEnabled ? new ExtractionMission() : null;
+            story=storyMode ? new SignalMission() : null;
+            extraction=!storyMode && extractionEnabled ? new ExtractionMission() : null;
             raidTimer=hurtFlash=fallTime=0;
             suppressShotUntilRelease=true;
             enemies.Clear(); shots.Clear(); supplies.Clear();
@@ -196,6 +203,7 @@ namespace Zone04
             recoil=0;
             notice=""; noticeUntil=0;
             state=ScreenState.Playing;
+            if(story!=null) SetupStory();
             FocusCamera(position,true);
         }
 
@@ -208,6 +216,12 @@ namespace Zone04
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1)) StartMatch(false);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) StartGenerated();
+                else if (Input.GetKeyDown(KeyCode.Alpha3)) state=ScreenState.Briefing;
+            }
+            else if (state==ScreenState.Briefing)
+            {
+                if(Input.GetKeyDown(KeyCode.Escape)) state=ScreenState.Title;
+                else if(Input.GetKeyDown(KeyCode.Return)) StartStory();
             }
             else if (state==ScreenState.Pause && Input.GetKeyDown(KeyCode.Escape))
             {
@@ -233,7 +247,7 @@ namespace Zone04
                 player.Collapse(bodyYaw,fallTime/.33f);
             }
             Cursor.visible=state!=ScreenState.Playing;
-            view.orthographicSize=state==ScreenState.Title ? 11 : 14;
+            view.orthographicSize=state==ScreenState.Title || state==ScreenState.Briefing ? 11 : 14;
         }
 
         private void OnApplicationFocus(bool focused)
@@ -313,7 +327,7 @@ namespace Zone04
             if (Input.GetKeyDown(KeyCode.R)) Reload();
             if (Input.GetMouseButton(0) && !suppressShotUntilRelease && !dashing && reloadTimer<=0 && shotTimer<=0)
                 TryFire();
-            if (Input.GetKeyDown(KeyCode.E))
+            if (Input.GetKeyDown(KeyCode.E) && !InteractStory())
             {
                 Station station=NearbyStation();
                 if(NearPhone()) AnswerPhone();
@@ -324,11 +338,13 @@ namespace Zone04
             float reloadPose=reloadTimer>0 ? Mathf.Sin(Mathf.PI*reloadTimer/ReloadDuration) : 0;
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
             FocusCamera(position);
-            UpdateWave(dt);
+            if(story!=null) UpdateStoryThreats(dt);
+            else UpdateWave(dt);
             UpdateShots(dt);
             if (state!=ScreenState.Playing) return;
             UpdateEnemies(dt);
             if(state!=ScreenState.Playing) return;
+            if(story!=null) AdvanceStory(dt);
             if(extraction!=null && extraction.Open)
             {
                 extraction.Advance(dt,(position-evacuationPoint).sqrMagnitude<=3.6f*3.6f);
@@ -752,6 +768,7 @@ namespace Zone04
             Destroy(e.Model.Root.gameObject);
             kills++;
             bool boss=e.Kind==EnemyKind.Boss;
+            if(boss && story!=null) storyBossDefeated=true;
             economy.Credit(boss?450:e.Kind==EnemyKind.Armored || e.Kind==EnemyKind.Charger?85:65);
             if(boss || kills%6==0)
                 Drop(e.Position,boss?45:9,boss?24:0);
@@ -847,6 +864,7 @@ namespace Zone04
             headline=LabelStyle(54,FontStyle.Bold,Pale);
             text=LabelStyle(20,FontStyle.Bold,Pale);
             small=LabelStyle(15,FontStyle.Normal,Models.Tint("C1D4E8"));
+            storyRadio=new GUIStyle(small){wordWrap=true};
             button=new GUIStyle(GUI.skin.button) { fontSize=17, fontStyle=FontStyle.Bold,
                 alignment=TextAnchor.MiddleCenter };
             button.normal.background=UiSwatch("29445E");
@@ -892,10 +910,11 @@ namespace Zone04
             float scale=Mathf.Min(Screen.width/1080f,Screen.height/720f);
             float w=Screen.width/scale,h=Screen.height/scale;
             GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
-            if (state==ScreenState.Title)
+            if (state==ScreenState.Title || state==ScreenState.Briefing)
             {
-                Fill(new Rect(0,0,w,h),new Color(.06f,.13f,.19f,.31f));
-                DrawTitle(h);
+                Fill(new Rect(0,0,w,h),new Color(.06f,.13f,.19f,.40f));
+                if(state==ScreenState.Title) DrawTitle(h);
+                else DrawBriefing(w,h);
                 return;
             }
             if (state==ScreenState.Playing && Event.current.type==EventType.Repaint)
@@ -903,6 +922,7 @@ namespace Zone04
                 DrawThreats(scale);
                 DrawStationSigns(scale);
                 DrawPhoneSign(scale);
+                if(story!=null) DrawStoryMarker(scale);
                 if(hurtFlash>0)
                 {
                     var flash=new Color(.67f,.11f,.08f,hurtFlash*1.7f);
@@ -962,8 +982,8 @@ namespace Zone04
 
         private void DrawTitle(float h)
         {
-            float x=40,y=(h-644)/2;
-            Panel(new Rect(x,y,504,644),Gold);
+            float x=40,y=(h-686)/2;
+            Panel(new Rect(x,y,504,686),Gold);
             GUI.Label(new Rect(x+28,y+29,445,82),"ЗОНА 04",headline);
             GUI.Label(new Rect(x+32,y+120,436,28),"ОДИН ПРОТИВ ОРДЫ",text);
             GUI.Label(new Rect(x+32,y+171,436,26),"Сложность",small);
@@ -1004,43 +1024,62 @@ namespace Zone04
                 GUI.Label(new Rect(x+32,y+368,440,24),seedError,small);
             if(GUI.Button(new Rect(x+32,y+403,440,47),"1   Классическая карта",button)) StartMatch(false);
             if(GUI.Button(new Rect(x+32,y+461,440,47),"2   Случайная карта",button)) StartGenerated();
-            if(GUI.Button(new Rect(x+32,y+526,214,41),"Режим экрана · F11",button))
+            if(GUI.Button(new Rect(x+32,y+517,440,47),"3   Сюжет · Последний сигнал",button))
+                state=ScreenState.Briefing;
+            if(GUI.Button(new Rect(x+32,y+582,214,41),"Режим экрана · F11",button))
                 SetDisplay(Screen.fullScreenMode==FullScreenMode.Windowed);
-            if(GUI.Button(new Rect(x+258,y+526,214,41),"Выйти",button)) Application.Quit();
-            GUI.Label(new Rect(x+32,y+595,440,24),"WASD — движение    ЛКМ — огонь    E — покупка",small);
+            if(GUI.Button(new Rect(x+258,y+582,214,41),"Выйти",button)) Application.Quit();
+            GUI.Label(new Rect(x+32,y+646,440,24),"WASD — движение    ЛКМ — огонь    E — покупка",small);
+        }
+
+        private void DrawBriefing(float w,float h)
+        {
+            float x=w/2-310,y=h/2-170;
+            Panel(new Rect(x,y,620,340),StoryViolet);
+            GUI.Label(new Rect(x+24,y+20,570,37),"СЮЖЕТНАЯ МИССИЯ · ОКОЛО 10 МИН",text);
+            GUI.Label(new Rect(x+24,y+56,570,75),SignalMission.Title,headline);
+            GUI.Label(new Rect(x+27,y+140,566,85),
+                "Ретранслятор «Маяк-4» замолчал, а координаты полевого госпиталя остались в местном архиве. " +
+                "Восстанови связь, передай журнал и дождись эвакуации.",storyRadio);
+            if(GUI.Button(new Rect(x+26,y+237,568,48),"Начать · Enter",button)) StartStory();
+            if(GUI.Button(new Rect(x+26,y+292,568,35),"Назад · Esc",button)) state=ScreenState.Title;
         }
 
         private void DrawHud(float w,float h)
         {
             Panel(new Rect(22,22,282,92),Mint);
-            GUI.Label(new Rect(36,33,254,28),map.Layout.Name,text);
+            GUI.Label(new Rect(36,33,254,28),story!=null?SignalMission.Title:map.Layout.Name,text);
             string power=economy.Powered?"Питание подано":"Нет питания";
             power+=" · Рикошет "+phoneSignal.RicochetPercent+"%";
             GUI.Label(new Rect(36,61,254,25),power,small);
             if(generated) GUI.Label(new Rect(36,86,254,22),"Код карты "+map.Layout.Seed,small);
 
             float x=w/2-143;
-            Panel(new Rect(x,22,286,78),Gold);
-            string waveLabel=extraction!=null && extraction.Open ? "Эвакуация"
-                : remaining+enemies.Count>0 ? $"Волна {wave:00}"
-                : $"До волны {wave+1:00} · {Mathf.CeilToInt(rest)} с";
-            GUI.Label(new Rect(x+16,33,252,28),waveLabel,text);
-            GUI.Label(new Rect(x+16,64,254,25),$"Врагов {remaining+enemies.Count}  ·  Устранено {kills}",small);
-            if(extraction!=null)
+            if(story!=null) DrawStoryHud(w);
+            else
             {
-                bool open=extraction.Open;
-                Panel(new Rect(x,110,286,63),Mint);
-                string goal=open ? $"Эвакуация · {extraction.Remaining:0.0} с" : $"Эвакуация после волны {ExtractionMission.RequiredWaves}";
-                GUI.Label(new Rect(x+12,117,264,26),goal,text);
-                if(open)
+                Panel(new Rect(x,22,286,78),Gold);
+                string waveLabel=extraction!=null && extraction.Open ? "Эвакуация"
+                    : remaining+enemies.Count>0 ? $"Волна {wave:00}"
+                    : $"До волны {wave+1:00} · {Mathf.CeilToInt(rest)} с";
+                GUI.Label(new Rect(x+16,33,252,28),waveLabel,text);
+                GUI.Label(new Rect(x+16,64,254,25),$"Врагов {remaining+enemies.Count}  ·  Устранено {kills}",small);
+                if(extraction!=null)
                 {
-                    float distance=Vector2.Distance(position,evacuationPoint);
-                    GUI.Label(new Rect(x+12,143,264,22),distance<=3.6f?"Удерживай зону":$"До зоны {distance:0} м",small);
-                    Meter(new Rect(x+12,165,262,4),1-extraction.Remaining/ExtractionMission.RequiredSeconds,Mint);
+                    bool open=extraction.Open;
+                    Panel(new Rect(x,110,286,63),Mint);
+                    string goal=open ? $"Эвакуация · {extraction.Remaining:0.0} с" : $"Эвакуация после волны {ExtractionMission.RequiredWaves}";
+                    GUI.Label(new Rect(x+12,117,264,26),goal,text);
+                    if(open)
+                    {
+                        float distance=Vector2.Distance(position,evacuationPoint);
+                        GUI.Label(new Rect(x+12,143,264,22),distance<=3.6f?"Удерживай зону":$"До зоны {distance:0} м",small);
+                        Meter(new Rect(x+12,165,262,4),1-extraction.Remaining/ExtractionMission.RequiredSeconds,Mint);
+                    }
                 }
             }
             if(elapsed<noticeUntil)
-                GUI.Label(new Rect(x-90,extraction==null?107:177,466,27),notice,small);
+                GUI.Label(new Rect(x-90,story!=null?190:extraction==null?107:177,466,27),notice,small);
 
             Panel(new Rect(22,h-105,244,83),hp<32?Models.Tint("F29288"):Mint);
             GUI.Label(new Rect(36,h-94,210,28),$"Здоровье {Mathf.CeilToInt(hp)} / {Mathf.CeilToInt(maxHp)}",text);
@@ -1062,11 +1101,14 @@ namespace Zone04
             Station station=NearbyStation();
             Supply supply=NearbySupply();
             bool phoneNearby=NearPhone();
-            if(phoneNearby || station!=null || supply!=null)
+            bool missionNearby=StoryInteractable();
+            if(missionNearby || phoneNearby || station!=null || supply!=null)
             {
                 string hint=supply!=null && supply.Credits>0
                     ? $"E   Забрать схрон · +{supply.Credits} очков" : "E   Подобрать припасы";
-                if(phoneNearby)
+                if(missionNearby)
+                    hint="E   "+story.Current.Task;
+                else if(phoneNearby)
                     hint=PhoneHint()+(supply!=null?"     F  Припасы":"");
                 else if(station!=null)
                 {
@@ -1106,6 +1148,7 @@ namespace Zone04
                 Fill(new Rect(r.x+75+station.Position.x*1.42f,r.y+97-station.Position.y*1.31f,
                     3,3),station.RequiresPower && !economy.Powered?Pale:Gold);
             DrawPhoneOnMap(r);
+            DrawStoryMap(r);
             foreach(Supply supply in supplies)
                 if(supply.Credits>0)
                     Fill(new Rect(r.x+74+supply.Position.x*1.42f,r.y+96-supply.Position.y*1.31f,
@@ -1125,7 +1168,11 @@ namespace Zone04
             bool finished=state==ScreenState.Defeat || state==ScreenState.Victory;
             string title=state==ScreenState.Victory?"ТЫ ВЫЖИЛ":finished?"ТЫ ПОГИБ":"ПАУЗА";
             GUI.Label(new Rect(x+24,y+23,444,83),title,headline);
-            GUI.Label(new Rect(x+27,y+111,438,35),$"Волна {wave}  ·  Устранено {kills}  ·  Рекорд {best}",small);
+            int seconds=(int)elapsed;
+            string summary=story!=null
+                ? $"{seconds/60:00}:{seconds%60:00}  ·  Устранено {kills}  ·  "+(story.Complete?"Журнал спасён":story.Current.Task)
+                : $"Волна {wave}  ·  Устранено {kills}  ·  Рекорд {best}";
+            GUI.Label(new Rect(x+27,y+111,438,35),summary,small);
             GUI.Label(new Rect(x+27,y+148,290,29),generated?
                 $"{map.Layout.Name} · {map.Layout.Seed}":map.Layout.Name,small);
             if(generated && GUI.Button(new Rect(x+327,y+148,137,29),"Копировать код",button))
