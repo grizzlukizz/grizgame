@@ -16,8 +16,9 @@ namespace Zone04
             public GameObject OnLamp, OffLamp;
         }
 
-        private const int MaxReserve=240;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840};
+        private const int MaxReserve=300;
+        private const int OriginalRackCount=9;
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -33,10 +34,10 @@ namespace Zone04
                 StationKind.Calibration, StationKind.Ammo, StationKind.Armor, StationKind.Medkit,
                 StationKind.Mobility, StationKind.Case
             };
-            for(int i=0;i<Weapons.Length-1;i++)
+            for(int i=0;i<OriginalRackCount;i++)
                 ring.Insert(Mathf.Min(i*2,ring.Count),StationKind.Weapon);
 
-            int[] stock=ArenaLayout.StockOrder(Weapons.Length-1, map.Layout.Seed);
+            int[] stock=ArenaLayout.StockOrder(OriginalRackCount,map.Layout.Seed);
             int index=0;
             float phase=generated ? (map.Layout.Seed%1024)*Mathf.PI/512 : 0;
             for(int i=0;i<ring.Count;i++)
@@ -45,12 +46,17 @@ namespace Zone04
                 Vector2 at=new(Mathf.Sin(theta)*7.5f,Mathf.Cos(theta)*7.5f);
                 AddStation(ring[i],at,ring[i]==StationKind.Weapon?stock[index++]:-1);
             }
+            int[] additional=ArenaLayout.StockOrder(Weapons.Length-OriginalRackCount-1,map.Layout.Seed ^ 0x714A);
+            for(int i=0;i<additional.Length;i++)
+                if(map.TryFindExpansionRack(i,additional.Length,phase,out Vector2 at))
+                    AddStation(StationKind.Weapon,at,OriginalRackCount+additional[i],compact:true);
         }
 
-        private void AddStation(StationKind kind,Vector2 at,int stock=-1)
+        private void AddStation(StationKind kind,Vector2 at,int stock=-1,bool compact=false)
         {
             Transform stand=Models.Node(arenaContents,"Terminal - "+kind,World(at));
             stand.rotation=Quaternion.Euler(0,Yaw(-at),0);
+            if(compact) stand.localScale=new Vector3(.63f,1,.63f);
             string hue=kind switch {
                 StationKind.Weapon=>"617E98", StationKind.Ammo=>"B6A262", StationKind.Medkit=>"75A28A",
                 StationKind.Power=>"E4B464", StationKind.Armor=>"799BCE", StationKind.Mobility=>"77B6BC",
@@ -85,7 +91,7 @@ namespace Zone04
                     .28f,.075f,.12f,"EA9B73").gameObject;
             }
             stations.Add(station);
-            map.RegisterTerminal(at);
+            map.RegisterTerminal(at,compact?.39f:.62f);
             UpdateStationLamp(station);
         }
 
@@ -116,7 +122,7 @@ namespace Zone04
 
         private string StationTitle(Station station) => station.Kind switch {
             StationKind.Weapon=>Weapons[station.Weapon].Name,
-            StationKind.Ammo=>"Боекомплект +75",
+            StationKind.Ammo=>"Боекомплект +95",
             StationKind.Medkit=>"Аптечка +45",
             StationKind.Power=>"Подстанция",
             StationKind.Armor=>"Защитный комплект",
@@ -179,7 +185,7 @@ namespace Zone04
                     result=Weapons[stock].Name;
                     break;
                 case StationKind.Ammo:
-                    int added=Mathf.Min(75,MaxReserve-ammo);
+                    int added=Mathf.Min(95,MaxReserve-ammo);
                     ammo+=added;
                     result="Боекомплект +"+added;
                     break;

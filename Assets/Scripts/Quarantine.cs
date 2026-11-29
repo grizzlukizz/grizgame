@@ -6,14 +6,15 @@ namespace Zone04
     public sealed partial class Quarantine : MonoBehaviour
     {
         private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory, Settings }
-        private enum ShotVisual { Tracer, Acid, Pulse }
+        private enum ShotVisual { Tracer, Acid, Pulse, Frost }
 
         private sealed class Enemy
         {
             public EnemyKind Kind;
             public ActorModel Model;
+            public Enemy NextInCell;
             public Vector2 Position, Direction, Aim;
-            public float Hp, MaxHp, Armor, Speed, Radius, Windup, Cooldown, Swing, Charge, NextHitCredit, RecoverAt;
+            public float Hp, MaxHp, Armor, Speed, Radius, Windup, Cooldown, Swing, Charge, NextHitCredit, RecoverAt, SlowUntil;
             public bool Called;
         }
 
@@ -42,13 +43,14 @@ namespace Zone04
         {
             public readonly string Name;
             public readonly int Capacity, Pellets, Burst;
-            public readonly bool Penetrates;
-            public readonly float Damage, Delay, Reload, Speed, Reach;
+            public readonly bool Penetrates, Slows;
+            public readonly float Damage, Delay, Reload, Speed, Reach, Spread;
             public Weapon(string name,int capacity,int pellets,float damage,float delay,float reload,float speed,float reach,
-                int burst=1,bool penetrates=false)
+                int burst=1,bool penetrates=false,bool slows=false,float spread=.075f)
             {
                 Name=name; Capacity=capacity; Pellets=pellets; Damage=damage; Delay=delay;
                 Reload=reload; Speed=speed; Reach=reach; Burst=burst; Penetrates=penetrates;
+                Slows=slows; Spread=spread;
             }
         }
 
@@ -63,7 +65,13 @@ namespace Zone04
             new("Лёгкая винтовка",22,1,33,.29f,1.22f,52,35),
             new("Помповый дробовик",5,8,12,.79f,1.88f,38,15),
             new("Автомат с отсечкой",24,1,21,.34f,1.56f,50,29,burst:3),
-            new("Импульсная винтовка",9,1,47,.53f,1.83f,60,36,penetrates:true)
+            new("Импульсная винтовка",9,1,47,.53f,1.83f,60,36,penetrates:true),
+            new("Револьвер",6,1,52,.36f,1.16f,49,25),
+            new("Компактный ПП",36,1,12,.083f,1.10f,40,19),
+            new("Двустволка",2,10,11,.24f,1.31f,42,13,spread:.085f),
+            new("Тяжёлый карабин",12,1,57,.43f,1.68f,59,38),
+            new("Автомат «Дозор»",39,1,20,.25f,1.78f,49,29,burst:4),
+            new("Криокарабин",12,1,28,.31f,1.68f,51,29,slows:true)
         };
         private Camera view;
         private AudioSource audioPlayer;
@@ -74,7 +82,7 @@ namespace Zone04
         private ActorModel player;
         private readonly List<Enemy> enemies=new();
         private readonly List<Projectile> shots=new();
-        private readonly Stack<Projectile>[] shotPools={new(),new(),new()};
+        private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new()};
         private readonly List<Vector2> reinforcements=new();
         private readonly List<Supply> supplies=new();
         private ScreenState state;
@@ -92,6 +100,8 @@ namespace Zone04
         private int difficulty=1, wave, remaining, kills, best, weaponId, magazine, ammo;
         private float hp, spawnTimer, rest, shotTimer, reloadTimer, elapsed, dashReady, dashTime;
         private float speed, armor, dashCooldown, bodyYaw, aimYaw, recoil;
+        private int ActiveEnemyLimit => story!=null ? 8+3*story.Current.Pressure+2*difficulty
+            : extraction!=null && extraction.Open ? 34 : HordeRules.ActiveLimit(wave,difficulty);
         private int MagazineCapacity => Weapons[weaponId].Capacity + economy.Tier(weaponId)*3;
         private float ReloadDuration => Weapons[weaponId].Reload * (quickHands ? .74f : 1) *
             (1-economy.Tier(weaponId)*.05f);
@@ -107,6 +117,11 @@ namespace Zone04
         private static readonly Color Mint=Models.Tint("83E8DD");
         private static readonly Color Gold=Models.Tint("F8D484");
         private static readonly Color Pale=Models.Tint("E8F1F3");
+        private static readonly Color AcidWarning=Models.Tint("B8F779");
+        private static readonly Color CallerWarning=Models.Tint("F7B3F7");
+        private static readonly Color BlastWarning=Models.Tint("FFA866");
+        private static readonly Color EnemyMarker=Models.Tint("F8988B");
+        private const float SplitSpitAngle=.17f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -208,7 +223,8 @@ namespace Zone04
             projectilesFired=projectilesHit=contractsWon=0;
             hitMarkerUntil=0;
             wave=remaining=kills=weaponId=0;
-            maxHp=hp=100; magazine=18; ammo=78;
+            maxHp=hp=100; magazine=Weapons[0].Capacity; ammo=104;
+            ResetEnemyGrid();
             SetupStations();
             SetupPhone();
             foreach(var cache in map.Layout.Caches)
@@ -374,6 +390,7 @@ namespace Zone04
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
             if(story!=null) UpdateStoryThreats(dt);
             else UpdateWave(dt);
+            ResetEnemyGrid();
             UpdateShots(dt);
             if (state!=ScreenState.Playing) return;
             UpdateEnemies(dt);
@@ -425,7 +442,7 @@ namespace Zone04
             if (burstRemaining==0) burstRemaining=Mathf.Min(w.Burst,magazine);
             burstRemaining--;
             magazine--;
-            string sound=w.Penetrates?"pulse":w.Pellets>1?"scatter":w.Burst>1?"burst":"shot";
+            string sound=w.Slows?"frost":w.Penetrates?"pulse":w.Pellets>1?"scatter":w.Burst>1?"burst":"shot";
             Sound(sound,.8f);
             shotTimer=burstRemaining>0?.082f:w.Delay;
             int tier=economy.Tier(weaponId);
@@ -433,13 +450,18 @@ namespace Zone04
             projectilesFired+=w.Pellets;
             for (int i=0;i<w.Pellets;i++)
             {
-                float spread=w.Pellets==1 ? 0 : (i-(w.Pellets-1)*.5f)*.075f;
-                Vector2 direction=new(aim.x*Mathf.Cos(spread)+aim.y*Mathf.Sin(spread),
-                    aim.y*Mathf.Cos(spread)-aim.x*Mathf.Sin(spread));
+                float spread=(i-(w.Pellets-1)*.5f)*w.Spread;
+                Vector2 direction=w.Pellets==1?aim:RotateDirection(aim,spread);
                 AddProjectile(position,direction,w.Speed,w.Reach*(1+.12f*tier),
                     w.Damage*(1+.33f*tier)*phoneSignal.PlayerDamage,
-                    w.Penetrates?ShotVisual.Pulse:ShotVisual.Tracer);
+                    w.Slows?ShotVisual.Frost:w.Penetrates?ShotVisual.Pulse:ShotVisual.Tracer);
             }
+        }
+
+        private static Vector2 RotateDirection(Vector2 direction,float angle)
+        {
+            float sin=Mathf.Sin(angle), cos=Mathf.Cos(angle);
+            return new Vector2(direction.x*cos+direction.y*sin,direction.y*cos-direction.x*sin);
         }
 
         private void AddProjectile(Vector2 start,Vector2 direction,float speedValue,float range,float power,ShotVisual visual)
@@ -449,9 +471,10 @@ namespace Zone04
             {
                 bool acid=visual==ShotVisual.Acid;
                 bool pulse=visual==ShotVisual.Pulse;
+                bool frost=visual==ShotVisual.Frost;
                 Transform model=Models.Block(arenaContents,visual.ToString(),Vector3.zero,
                     acid?.22f:pulse?.11f:.072f,acid?.18f:.072f,pulse?.42f:acid?.24f:.26f,
-                    acid?"BAFF72":pulse?"88EFF9":"FFE6A1");
+                    acid?"BAFF72":frost?"ADE5FF":pulse?"88EFF9":"FFE6A1");
                 Models.VisualOnly(model);
                 shot=new Projectile { Model=model, Visual=visual };
             }
@@ -512,13 +535,7 @@ namespace Zone04
                 }
                 else
                 {
-                    Enemy target=null;
-                    foreach(Enemy enemy in enemies)
-                    {
-                        if(enemy==shot.DeflectedBy || enemy==shot.Pierced) continue;
-                        float hit=CircleHit(shot.Position,delta,enemy.Position,enemy.Radius);
-                        if(hit<stop) { stop=hit; target=enemy; }
-                    }
+                    Enemy target=FindEnemyHit(shot,delta,end,ref stop);
                     if(target!=null)
                     {
                         if(!shot.HitRecorded)
@@ -526,7 +543,9 @@ namespace Zone04
                             projectilesHit++;
                             shot.HitRecorded=true;
                         }
-                        if(shot.DeflectedBy==null && target.Armor>0 &&
+                        bool hitsArmor=target.Armor>0 && (target.Kind!=EnemyKind.Warden ||
+                            Vector2.Dot(-shot.Velocity.normalized,target.Direction)>.35f);
+                        if(shot.DeflectedBy==null && hitsArmor &&
                             CollisionMath.RicochetRoll(Random.value,phoneSignal.RicochetPercent))
                         {
                             Deflect(shot,target,shot.Position+delta*stop);
@@ -536,7 +555,8 @@ namespace Zone04
                             shot.Life-=used;
                             continue;
                         }
-                        ApplyBulletHit(target,shot.Damage);
+                        if(shot.Visual==ShotVisual.Frost) target.SlowUntil=elapsed+1.35f;
+                        ApplyBulletHit(target,shot.Damage,hitsArmor);
                         if(!shot.Penetrates) return false;
                         shot.Penetrates=false;
                         shot.Pierced=target;
@@ -580,9 +600,9 @@ namespace Zone04
             }
         }
 
-        private void ApplyBulletHit(Enemy target,float damage)
+        private void ApplyBulletHit(Enemy target,float damage,bool hitsArmor)
         {
-            float blocked=Mathf.Min(target.Armor,damage*.65f);
+            float blocked=hitsArmor?Mathf.Min(target.Armor,damage*.65f):0;
             target.Armor-=blocked;
             target.Hp-=damage-blocked;
             target.RecoverAt=elapsed+2.6f;
@@ -609,10 +629,10 @@ namespace Zone04
                 if(extraction.Open)
                 {
                     raidTimer-=dt;
-                    if(raidTimer<=0 && enemies.Count<22 && FindSpawn(out Vector2 raidPoint))
+                    if(raidTimer<=0 && enemies.Count<ActiveEnemyLimit && FindSpawn(out Vector2 raidPoint))
                     {
                         Spawn(Random.value<.35f?EnemyKind.Charger:EnemyKind.Runner,raidPoint);
-                        raidTimer=1.15f;
+                        raidTimer=.85f;
                     }
                     return;
                 }
@@ -620,13 +640,12 @@ namespace Zone04
             if(remaining>0)
             {
                 spawnTimer-=dt;
-                if(spawnTimer>0 || enemies.Count>=44) return;
+                if(spawnTimer>0 || enemies.Count>=ActiveEnemyLimit) return;
                 EnemyKind kind=HordeRules.Select(wave,remaining,wavePattern,Random.value);
                 if(!FindSpawn(out Vector2 point)) {spawnTimer=.12f;return;}
                 Spawn(kind,point);
                 remaining--;
-                spawnTimer=Mathf.Max(.16f,.69f-wave*.034f)*(1.18f-.2f*difficulty)*
-                    (wavePattern==WavePattern.Swarm?.8f:1);
+                spawnTimer=HordeRules.SpawnInterval(wave,difficulty,wavePattern);
             }
             else if(enemies.Count==0)
             {
@@ -636,13 +655,13 @@ namespace Zone04
                 wavePattern=HordeRules.Pattern(map.Layout.Seed,wave);
                 BeginFieldContract();
                 Sound("wave");
-                remaining=Mathf.Min(70,Mathf.RoundToInt((8+wave*5)*(.78f+.24f*difficulty)));
+                remaining=HordeRules.WaveSize(wave,difficulty);
                 rest=5-difficulty;
                 spawnTimer=0;
                 if(wave>1 && FindSupply(out Vector2 point))
                 {
-                    economy.Credit(100);
-                    Drop(point, wave%2==0?25:17, 10);
+                    economy.Credit(125);
+                    Drop(point,wave%2==0?46:32,14);
                 }
                 RefreshPhone();
                 bool ring=wave%PhoneSignal.WaveInterval==0;
@@ -658,42 +677,42 @@ namespace Zone04
                 float angle=Random.Range(0f,Mathf.PI*2);
                 float radius=Random.Range(20f,34f);
                 Vector2 candidate=position+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*radius;
-                if(map.Blocked(candidate,1.3f)) continue;
-                bool occupied=false;
-                foreach(Enemy enemy in enemies)
-                {
-                    if((enemy.Position-candidate).sqrMagnitude>=2.25f) continue;
-                    occupied=true;
-                    break;
-                }
-                if(occupied) continue;
-                Vector3 projected=view.WorldToViewportPoint(World(candidate));
-                if(projected.x>-.03f && projected.x<1.03f && projected.y>-.03f && projected.y<1.03f) continue;
+                if(InView(candidate) || !OpenSpawn(candidate)) continue;
                 point=candidate;
                 return true;
             }
-            // Narrow corridors and very wide displays can reject most random points.
-            float best=-1;
+
+            // Prefer open positions beyond the view on very wide displays and crowded maps.
+            float best=float.NegativeInfinity;
             point=Vector2.zero;
-            foreach(int x in new[]{-1,1})
-            foreach(int z in new[]{-1,1})
+            for(int edge=0;edge<4;edge++)
+            for(int slot=0;slot<9;slot++)
             {
-                Vector2 corner=new(x*44,z*44);
-                Vector3 projected=view.WorldToViewportPoint(World(corner));
-                if (projected.x>-.03f && projected.x<1.03f && projected.y>-.03f && projected.y<1.03f)
-                    continue;
-                float distance=(corner-position).sqrMagnitude;
-                if(!map.Blocked(corner,1.3f)&&distance>best) {point=corner;best=distance;}
+                float across=-44+slot*11;
+                float edgeCoordinate=edge%2==0?44:-44;
+                Vector2 candidate=edge<2?new Vector2(edgeCoordinate,across):new Vector2(across,edgeCoordinate);
+                float distance=(candidate-position).sqrMagnitude;
+                if(distance<64 || !OpenSpawn(candidate)) continue;
+                float score=distance+(InView(candidate)?0:QuarantineMap.Edge*QuarantineMap.Edge*8);
+                if(score<=best) continue;
+                point=candidate;
+                best=score;
             }
-            if(best>=0) return true;
-            foreach(int x in new[]{-1,1})
-            foreach(int z in new[]{-1,1})
-            {
-                Vector2 corner=new(x*44,z*44);
-                float distance=(corner-position).sqrMagnitude;
-                if(!map.Blocked(corner,1.3f)&&distance>best) {point=corner;best=distance;}
-            }
-            return best>=0;
+            return best>float.NegativeInfinity;
+        }
+
+        private bool OpenSpawn(Vector2 candidate)
+        {
+            if(map.Blocked(candidate,1.3f)) return false;
+            foreach(Enemy enemy in enemies)
+                if((enemy.Position-candidate).sqrMagnitude<2.25f) return false;
+            return true;
+        }
+
+        private bool InView(Vector2 at)
+        {
+            Vector3 point=view.WorldToViewportPoint(World(at));
+            return point.x>-.03f && point.x<1.03f && point.y>-.03f && point.y<1.03f;
         }
 
         private void OpenEvacuation()
@@ -730,7 +749,8 @@ namespace Zone04
 
         private static readonly (float Health,float Speed,float Radius)[] EnemyStats={
             (1,2.6f,.40f),(.62f,4.9f,.35f),(1.55f,2.05f,.49f),(.84f,2.62f,.41f),(1.02f,2.54f,.42f),
-            (6.7f,3.36f,.69f),(1.18f,3.7f,.51f),(1.20f,3f,.53f),(1.32f,2.8f,.43f)
+            (6.7f,3.36f,.69f),(1.18f,3.7f,.51f),(1.20f,3f,.53f),(1.32f,2.8f,.43f),
+            (.58f,4.4f,.34f),(1.76f,2.45f,.62f),(.99f,2.58f,.45f),(1.40f,3.0f,.50f)
         };
 
         private void Spawn(EnemyKind kind,Vector2 point)
@@ -738,10 +758,10 @@ namespace Zone04
             int variant=(int)kind;
             var stats=EnemyStats[variant];
             var e=new Enemy { Kind=kind, Position=point, Direction=Vector2.up,
-                Hp=(33+wave*5)*(.88f+difficulty*.24f)*stats.Health,
+                Hp=(31+wave*4.5f)*(.88f+difficulty*.24f)*stats.Health,
                 Speed=stats.Speed*(.93f+.115f*difficulty),Radius=stats.Radius };
             e.MaxHp=e.Hp;
-            e.Armor=kind==EnemyKind.Armored?e.Hp*.45f:0;
+            e.Armor=e.Hp*(kind==EnemyKind.Armored?.45f:kind==EnemyKind.Warden?.95f:0);
             e.Model=new ActorModel(arenaContents,kind.ToString(),variant,false);
             e.Model.Root.position=World(point);
             enemies.Add(e);
@@ -756,11 +776,14 @@ namespace Zone04
                 Vector2 toPlayer=position-e.Position;
                 float gap=toPlayer.magnitude;
                 bool clear=map.FirstCover(e.Position,position)>=1;
-                float moveSpeed=e.Speed*phoneSignal.ZombieSpeed;
-                float reach=e.Kind==EnemyKind.Boss?2.2f:1.08f;
-                bool ranged=e.Kind==EnemyKind.Spitter;
+                bool enraged=e.Kind==EnemyKind.Berserker && e.Hp<=e.MaxHp*.5f;
+                float mobility=(elapsed<e.SlowUntil?.62f:1)*(enraged?1.65f:1)*phoneSignal.ZombieSpeed;
+                float moveSpeed=e.Speed*mobility;
+                float reach=e.Kind==EnemyKind.Boss?2.2f:e.Kind==EnemyKind.Warden?1.28f:1.08f;
+                bool split=e.Kind==EnemyKind.SplitSpitter;
+                bool ranged=e.Kind==EnemyKind.Spitter || split;
                 bool charging=e.Kind==EnemyKind.Charger || e.Kind==EnemyKind.Boss;
-                bool canCall=e.Kind==EnemyKind.Caller && !e.Called && enemies.Count<42;
+                bool canCall=e.Kind==EnemyKind.Caller && !e.Called && enemies.Count<ActiveEnemyLimit-1;
                 if(e.Kind==EnemyKind.Regenerator && elapsed>=e.RecoverAt)
                     e.Hp=Mathf.Min(e.MaxHp,e.Hp+e.MaxHp*.15f*dt);
                 bool volatileEnemy=e.Kind==EnemyKind.Bloater;
@@ -770,7 +793,7 @@ namespace Zone04
                 if(e.Charge>0)
                 {
                     e.Charge-=dt;
-                    float stride=(e.Kind==EnemyKind.Boss?13f:17f)*dt*phoneSignal.ZombieSpeed;
+                    float stride=(e.Kind==EnemyKind.Boss?13f:17f)*dt*mobility;
                     Vector2 next=e.Position+e.Direction*stride;
                     if(map.FirstCover(e.Position,next,e.Radius)<1 || map.Blocked(next,e.Radius))
                         e.Charge=0;
@@ -789,6 +812,7 @@ namespace Zone04
                     {
                         if(volatileEnemy)
                         {
+                            e.Hp=0;
                             Detonate(e);
                             enemies.RemoveAt(i--);
                             if(state==ScreenState.Defeat) return;
@@ -800,7 +824,12 @@ namespace Zone04
                             e.Charge=.39f;
                         else if(ranged)
                         {
-                            AddProjectile(e.Position,e.Aim,11.8f,13,14,ShotVisual.Acid);
+                            if(split)
+                            {
+                                AddProjectile(e.Position,e.Aim,13,14,15,ShotVisual.Acid);
+                                AddProjectile(e.Position,RotateDirection(e.Aim,SplitSpitAngle),13,14,15,ShotVisual.Acid);
+                            }
+                            else AddProjectile(e.Position,e.Aim,11.8f,13,14,ShotVisual.Acid);
                             Sound("spit",.7f);
                         }
                         else if(canCall)
@@ -816,7 +845,7 @@ namespace Zone04
                             }
                         }
                         else if(gap<=reach && clear)
-                            Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Armored?16:10);
+                            Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10);
                     }
                 }
                 else if(e.Cooldown<=0 && clear && gap<=(ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach))
@@ -831,20 +860,13 @@ namespace Zone04
                     Vector2 point=map.Guide(e.Position,position,e.Radius,reach*.92f);
                     Vector2 direction=(point-e.Position).normalized;
                     if((point-position).sqrMagnitude<.01f)
-                    {
-                        foreach(Enemy other in enemies)
-                        {
-                            Vector2 away=e.Position-other.Position;
-                            float separation=e.Radius+other.Radius;
-                            if(away.sqrMagnitude>0 && away.sqrMagnitude<separation*separation*.7f)
-                                direction+=away*1.35f;
-                        }
-                    }
+                        direction+=SeparateEnemy(e);
                     float stride=Mathf.Min(moveSpeed*dt,Vector2.Distance(e.Position,point));
                     e.Position=map.Move(e.Position,direction.normalized*stride,e.Radius);
                     if((e.Position-previous).sqrMagnitude>.00001f)
                         e.Direction=(e.Position-previous).normalized;
                 }
+                MoveInEnemyGrid(e,previous);
                 e.Model.Root.position=World(e.Position);
                 e.Model.Animate(dt,Mathf.Clamp01((e.Position-previous).magnitude/(dt*moveSpeed+.001f)),
                     Yaw(e.Direction),0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0);
@@ -852,7 +874,7 @@ namespace Zone04
             }
             foreach(Vector2 p in reinforcements)
             {
-                if(enemies.Count>=44) break;
+                if(enemies.Count>=ActiveEnemyLimit) break;
                 Spawn(EnemyKind.Runner,p);
             }
         }
@@ -877,12 +899,12 @@ namespace Zone04
             enemies.Remove(e);
             Destroy(e.Model.Root.gameObject);
             kills++;
-            fieldContract?.RecordKill();
+            fieldContract?.RecordKill(e.Kind);
             bool boss=e.Kind==EnemyKind.Boss;
             if(boss && story!=null) storyBossDefeated=true;
             economy.Credit(boss?450:e.Kind==EnemyKind.Armored || e.Kind==EnemyKind.Charger?85:65);
-            if(boss || kills%6==0)
-                Drop(e.Position,boss?45:9,boss?24:0);
+            if(boss || kills%5==0)
+                Drop(e.Position,boss?64:14,boss?30:0);
         }
 
         private void Hurt(float amount)
@@ -1090,15 +1112,17 @@ namespace Zone04
                 if(point.x<-100||point.x>Screen.width/scale+100||point.y<-100||point.y>Screen.height/scale+100)
                     continue;
                 Color warning=e.Kind switch {
-                    EnemyKind.Spitter=>Models.Tint("B8F779"),
-                    EnemyKind.Caller=>Models.Tint("F7B3F7"),
-                    EnemyKind.Bloater=>Models.Tint("FFA866"),
+                    EnemyKind.Spitter or EnemyKind.SplitSpitter=>AcidWarning,
+                    EnemyKind.Caller=>CallerWarning,
+                    EnemyKind.Bloater=>BlastWarning,
                     _=>Gold
                 };
                 if(e.Kind==EnemyKind.Boss || e.Hp<e.MaxHp)
                     Meter(new Rect(point.x-(e.Kind==EnemyKind.Boss?38:18),point.y-7,
                         e.Kind==EnemyKind.Boss?76:36,4),e.Hp/e.MaxHp,
-                        e.Kind==EnemyKind.Regenerator?StoryViolet:Models.Tint("F39C8C"));
+                        e.Kind==EnemyKind.Regenerator?StoryViolet:EnemyMarker);
+                if(fieldContract!=null && fieldContract.Kind==ContractKind.Hunt && HordeRules.IsElite(e.Kind))
+                    Fill(new Rect(point.x+18,point.y-17,5,5),ContractGreen);
                 if(e.Kind==EnemyKind.Bloater && e.Windup>0)
                 {
                     GUI.Label(new Rect(point.x-30,point.y-44,75,23),"ВЗРЫВ",small);
@@ -1106,19 +1130,27 @@ namespace Zone04
                     continue;
                 }
                 if(e.Windup<=0) continue;
-                bool ranged=e.Kind==EnemyKind.Spitter || e.Kind==EnemyKind.Charger || e.Kind==EnemyKind.Boss;
+                bool spit=e.Kind==EnemyKind.Spitter || e.Kind==EnemyKind.SplitSpitter;
+                bool ranged=spit || e.Kind==EnemyKind.Charger || e.Kind==EnemyKind.Boss;
                 Vector2 begin=Project(e.Position,.12f,scale);
                 if(ranged)
                 {
-                    Vector2 end=Project(e.Position+e.Aim*(e.Kind==EnemyKind.Spitter?5.5f:3.8f),.12f,scale);
-                    Vector2 delta=end-begin;
-                    Matrix4x4 old=GUI.matrix;
-                    GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,begin);
-                    Fill(new Rect(begin.x,begin.y-1.5f,delta.magnitude,3),warning);
-                    GUI.matrix=old;
+                    Vector2 end=Project(e.Position+e.Aim*(spit?5.5f:3.8f),.12f,scale);
+                    DrawAimWarning(begin,end,warning);
+                    if(e.Kind==EnemyKind.SplitSpitter)
+                        DrawAimWarning(begin,Project(e.Position+RotateDirection(e.Aim,SplitSpitAngle)*5.5f,.12f,scale),warning);
                 }
                 Fill(new Rect(point.x-4,point.y-20,8,8),warning);
             }
+        }
+
+        private void DrawAimWarning(Vector2 begin,Vector2 end,Color warning)
+        {
+            Vector2 delta=end-begin;
+            Matrix4x4 old=GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg,begin);
+            Fill(new Rect(begin.x,begin.y-1.5f,delta.magnitude,3),warning);
+            GUI.matrix=old;
         }
 
         private void DrawTitle(float h)
@@ -1278,7 +1310,7 @@ namespace Zone04
                 if(missionNearby)
                     hint="E   "+story.Current.Task+(supply!=null?"     F  Припасы":"");
                 else if(nearbyLog>=0 || fieldNearby)
-                    hint=(fieldNearby?"E   Забрать полевой груз":"E   Прослушать радиозапись")+
+                    hint=(fieldNearby?(fieldContract.Kind==ContractKind.Patrol?"E   Отметить точку":"E   Забрать полевой груз"):"E   Прослушать радиозапись")+
                         (supply!=null?"     F  Припасы":"");
                 else if(phoneNearby)
                     hint=PhoneHint()+(supply!=null?"     F  Припасы":"");
@@ -1329,7 +1361,10 @@ namespace Zone04
             foreach(Enemy enemy in enemies)
             {
                 float x=r.x+76+enemy.Position.x*1.42f,y=r.y+98-enemy.Position.y*1.31f;
-                Fill(new Rect(x,y,3,3),Models.Tint("F8988B"));
+                bool elite=HordeRules.IsElite(enemy.Kind);
+                bool hunt=fieldContract!=null && fieldContract.Kind==ContractKind.Hunt;
+                float size=enemy.Kind==EnemyKind.Boss?5:3;
+                Fill(new Rect(x,y,size,size),hunt && elite?ContractGreen:elite?Gold:EnemyMarker);
             }
             Fill(new Rect(r.x+74+position.x*1.42f,r.y+96-position.y*1.31f,5,5),Mint);
         }
@@ -1340,6 +1375,8 @@ namespace Zone04
             WavePattern.Acid=>"Кислотная волна",
             WavePattern.Volatile=>"Взрывная волна",
             WavePattern.Regrowth=>"Регенерация",
+            WavePattern.Guard=>"Щитоносцы",
+            WavePattern.Frenzy=>"Берсерки",
             _=>"Обычная волна"
         };
 

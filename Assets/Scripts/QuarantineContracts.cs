@@ -7,17 +7,24 @@ namespace Zone04
         private static readonly Color ContractGreen=Models.Tint("94EBAA");
         private FieldContract fieldContract;
         private Transform fieldMarker;
-        private Vector2 fieldPoint;
+        private Vector2 fieldPoint, secondFieldPoint;
 
-        private bool HasFieldPoint => fieldContract!=null && fieldContract.Kind!=ContractKind.Sweep;
+        private bool HasFieldPoint => fieldContract!=null && FieldContract.HasLocation(fieldContract.Kind);
 
         private void BeginFieldContract()
         {
             if(wave<2 || wave%2!=0 || fieldContract!=null) return;
 
-            ContractKind kind=(ContractKind)HordeRules.Variant(map.Layout.Seed,wave,3);
-            if(kind!=ContractKind.Sweep && !FindContractPoint(out fieldPoint))
-                kind=ContractKind.Sweep;
+            int options=wave>=6?5:3;
+            ContractKind kind=(ContractKind)HordeRules.Variant(map.Layout.Seed,wave,options);
+            if(FieldContract.HasLocation(kind))
+            {
+                float clearance=kind==ContractKind.Relay?FieldContract.RelayRadius+.1f:1.35f;
+                if(!FindContractPoint(position,clearance,out fieldPoint))
+                    kind=ContractKind.Sweep;
+                else if(kind==ContractKind.Patrol && !FindContractPoint(fieldPoint,clearance,out secondFieldPoint))
+                    kind=ContractKind.Cache;
+            }
             fieldContract=new FieldContract(kind);
             if(HasFieldPoint)
             {
@@ -32,15 +39,15 @@ namespace Zone04
             Sound("phone",.3f);
         }
 
-        private bool FindContractPoint(out Vector2 point)
+        private bool FindContractPoint(Vector2 origin,float clearance,out Vector2 point)
         {
             int start=HordeRules.Variant(map.Layout.Seed,wave,32);
             for(int i=0;i<64;i++)
             {
                 float angle=(start+i*11)*Mathf.PI/16;
                 float distance=i<32?17:12;
-                point=position+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*distance;
-                if(!map.Blocked(point,FieldContract.RelayRadius+.1f) &&
+                point=origin+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*distance;
+                if(!map.Blocked(point,clearance) &&
                     (point-phonePosition).sqrMagnitude>36 && point.sqrMagnitude>100)
                     return true;
             }
@@ -62,10 +69,21 @@ namespace Zone04
         }
 
         private bool NearFieldCache() =>
-            fieldContract!=null && fieldContract.Active && fieldContract.Kind==ContractKind.Cache &&
+            fieldContract!=null && fieldContract.Active && fieldContract.RequiresUse &&
             (position-fieldPoint).sqrMagnitude<=4 && map.FirstCover(position,fieldPoint)>=1;
 
-        private bool UseFieldCache() => NearFieldCache() && fieldContract.Recover();
+        private bool UseFieldCache()
+        {
+            if(!NearFieldCache() || !fieldContract.Recover()) return false;
+            if(!fieldContract.Complete)
+            {
+                fieldPoint=secondFieldPoint;
+                fieldMarker.position=World(fieldPoint);
+                Sound("phone",.3f);
+                Announce("Точка отмечена · проверь вторую");
+            }
+            return true;
+        }
 
         private void UpdateFieldContract(float dt)
         {
@@ -74,10 +92,12 @@ namespace Zone04
             if(fieldContract.Active) return;
             if(fieldContract.Complete)
             {
-                int points=fieldContract.Kind==ContractKind.Sweep?420:360;
+                int points=fieldContract.Kind switch {
+                    ContractKind.Hunt=>560, ContractKind.Patrol=>500, ContractKind.Sweep=>420, _=>360
+                };
                 economy.Credit(points);
                 contractsWon++;
-                Drop(position,24,14);
+                Drop(position,34,18);
                 Announce($"Контракт выполнен · +{points} очков");
                 Sound("contract",.75f);
             }
@@ -99,6 +119,8 @@ namespace Zone04
         private string ContractTitle() => fieldContract.Kind switch {
             ContractKind.Cache=>"Полевой контракт · Вернуть груз",
             ContractKind.Relay=>"Полевой контракт · Удержать связь",
+            ContractKind.Hunt=>"Полевой контракт · Охота на элиту",
+            ContractKind.Patrol=>"Полевой контракт · Обход сектора",
             _=>"Полевой контракт · Зачистка"
         };
 
@@ -111,6 +133,8 @@ namespace Zone04
             string task=fieldContract.Kind switch {
                 ContractKind.Cache=>$"{Vector2.Distance(position,fieldPoint):0} м до груза · E",
                 ContractKind.Relay=>$"Зона связи · {fieldContract.Progress:0.0} / {FieldContract.RelaySeconds:0} с",
+                ContractKind.Hunt=>$"Элита · {fieldContract.Progress:0} / {FieldContract.EliteKills}",
+                ContractKind.Patrol=>$"Точка {fieldContract.Progress+1:0}/{FieldContract.PatrolStops} · {Vector2.Distance(position,fieldPoint):0} м · E",
                 _=>$"Устранено · {fieldContract.Progress:0} / {FieldContract.SweepKills}"
             };
             GUI.Label(new Rect(bounds.x+11,y+28,332,22),$"{task}   ·   {Mathf.CeilToInt(fieldContract.Remaining)} с",small);

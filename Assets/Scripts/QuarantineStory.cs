@@ -10,7 +10,9 @@ namespace Zone04
         private static readonly (Vector2 Point,string Message)[] StoryLogs={
             (new(-30,12),"Патруль: Часть жителей укрылась в старом госпитале. На крыше оставили сигнальные огни."),
             (new(36,-24),"Техник: Ретранслятор отключился после скачка напряжения. Запасную батарею спрятали у западной дороги."),
-            (new(-6,31),"Пилот: Маршрут к госпиталю свободен. Успеем забрать людей, если получим координаты.")
+            (new(-6,31),"Пилот: Маршрут к госпиталю свободен. Успеем забрать людей, если получим координаты."),
+            (new(-4,-26),"Дозор: К южной дороге стягиваются заражённые. Выводим людей через северный квартал."),
+            (new(36,1),"Госпиталь: Включили лампы на крыше. Если нас слышно, передайте пилоту, что площадка свободна.")
         };
         private static readonly Color StoryViolet=Models.Tint("DBB6FF");
         private SignalMission story;
@@ -128,7 +130,7 @@ namespace Zone04
             if(defend)
             {
                 economy.Credit(120);
-                Drop(target+new Vector2(1.18f,.9f),story.FinalDefense?73:56,story.FinalDefense?34:22);
+                Drop(target+new Vector2(1.18f,.9f),story.FinalDefense?96:71,story.FinalDefense?40:27);
                 if(story.FinalDefense) bossArrival=19;
             }
         }
@@ -148,18 +150,21 @@ namespace Zone04
 
             storySpawnTimer-=dt;
             int stage=story.Current.Pressure;
-            int limit=5+2*stage+2*difficulty;
-            if(storySpawnTimer>0 || enemies.Count>=limit || !FindSpawn(out Vector2 point)) return;
+            if(storySpawnTimer>0 || enemies.Count>=ActiveEnemyLimit || !FindSpawn(out Vector2 point)) return;
             float roll=Random.value;
-            EnemyKind kind=stage>=4 && roll<.06f ? EnemyKind.Regenerator
-                : stage>=3 && roll<.14f ? EnemyKind.Bloater
-                : stage>=4 && roll<.19f ? EnemyKind.Caller
-                : stage>=3 && roll<.29f ? EnemyKind.Spitter
-                : stage>=2 && roll<.37f ? EnemyKind.Charger
-                : stage>=2 && roll<.55f ? EnemyKind.Armored
-                : roll<.74f ? EnemyKind.Runner : EnemyKind.Walker;
+            EnemyKind kind=stage>=5 && roll<.06f ? EnemyKind.Berserker
+                : stage>=4 && roll<.12f ? EnemyKind.Warden
+                : stage>=4 && roll<.18f ? EnemyKind.Regenerator
+                : stage>=4 && roll<.22f ? EnemyKind.SplitSpitter
+                : stage>=4 && roll<.26f ? EnemyKind.Caller
+                : stage>=3 && roll<.32f ? EnemyKind.Bloater
+                : stage>=3 && roll<.35f ? EnemyKind.Spitter
+                : stage>=2 && roll<.42f ? EnemyKind.Charger
+                : stage>=2 && roll<.50f ? EnemyKind.Armored
+                : stage>=2 && roll<.62f ? EnemyKind.Crawler
+                : roll<.78f ? EnemyKind.Runner : EnemyKind.Walker;
             Spawn(kind,point);
-            storySpawnTimer=(7.1f-stage*.59f)*(1.18f-.18f*difficulty);
+            storySpawnTimer=(6.6f-stage*.60f)*(1.18f-.18f*difficulty);
         }
 
         private void AdvanceStory(float dt)

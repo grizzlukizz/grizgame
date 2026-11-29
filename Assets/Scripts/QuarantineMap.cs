@@ -177,6 +177,45 @@ namespace Zone04
                     }
                     Models.Block(root,"Cab visor",new Vector3(-.33f,height+.05f,0),1.19f,.14f,1.18f,"455866");
                     break;
+                case 14:
+                    Models.Block(root,"Barrier top",new Vector3(0,height,0),width,.14f,.56f,"C4C6BF");
+                    for(int i=-3;i<=3;i++)
+                        Models.Block(root,"Reflective strip",new Vector3(i*.56f,.72f,depth*.5f),
+                            .33f,.14f,.036f,i%2==0?"E9C77B":"5F6871");
+                    break;
+                case 15:
+                    for(int i=-1;i<=1;i++)
+                    {
+                        Transform pipe=Models.Part(root,"Stacked pipe","barrel",new Vector3(0,1.17f,i*.71f),
+                            new Vector3(.68f,width*.92f,.68f),"748B92");
+                        pipe.localRotation=Quaternion.Euler(0,0,90);
+                        Models.Block(root,"Pipe cap",new Vector3(width*.50f,1.17f,i*.71f),.08f,.43f,.43f,"3A555E");
+                    }
+                    break;
+                case 16:
+                    Models.Block(root,"Shelter roof",new Vector3(0,height+.04f,0),width+.18f,.15f,depth+.18f,"88A7AF");
+                    Models.Block(root,"Route board",new Vector3(.92f,1.45f,depth*.5f),.68f,.72f,.07f,"DAC88D");
+                    Models.Block(root,"Glass panel",new Vector3(-.53f,1.42f,depth*.5f),1.58f,.83f,.055f,"45656E");
+                    break;
+                case 17:
+                    Transform tank=Models.Part(root,"Water cylinder","barrel",new Vector3(0,1.12f,0),
+                        new Vector3(1.36f,width*.96f,1.53f),"86A8B5");
+                    tank.localRotation=Quaternion.Euler(0,0,90);
+                    Models.Block(root,"Pipe elbow",new Vector3(width*.47f,1.3f,-.45f),.27f,.75f,.22f,"536975");
+                    Models.Block(root,"Water sign",new Vector3(0,.73f,depth*.5f),.67f,.29f,.06f,"B9DFE7");
+                    break;
+                case 18:
+                    Models.Block(root,"Office roof",new Vector3(0,height+.04f,0),width+.14f,.16f,depth+.13f,"AA9297");
+                    Models.Block(root,"Office door",new Vector3(-1.21f,.95f,depth*.5f),.85f,1.72f,.05f,"594F61");
+                    for(int i=0;i<2;i++)
+                        Models.Block(root,"Office window",new Vector3(.23f+i*1.11f,1.54f,depth*.5f),.81f,.57f,.05f,"4D6475");
+                    break;
+                case 19:
+                    Models.Block(root,"Roof equipment",new Vector3(.52f,height+.13f,0),1.24f,.34f,1.06f,"667275");
+                    Models.Block(root,"Radio mast",new Vector3(-.90f,height+.73f,-.36f),.09f,1.55f,.09f,"BCC5B2");
+                    Models.Block(root,"Radio crossbar",new Vector3(-.90f,height+1.33f,-.36f),1.12f,.07f,.09f,"9BB49F");
+                    Models.Block(root,"Status panel",new Vector3(.71f,1.45f,depth*.5f),.69f,.18f,.05f,"C0DE99");
+                    break;
             }
         }
 
@@ -225,11 +264,48 @@ namespace Zone04
             }
         }
 
-        public void RegisterTerminal(Vector2 center)
+        public void RegisterTerminal(Vector2 center,float halfExtent=.62f)
         {
-            obstacles.Add(new Rect(center.x-.62f,center.y-.62f,1.24f,1.24f));
+            obstacles.Add(new Rect(center.x-halfExtent,center.y-halfExtent,2*halfExtent,2*halfExtent));
             regularRoutes=null;
             heavyRoutes=null;
+        }
+
+        public bool TryFindExpansionRack(int slot,int count,float phase,out Vector2 at)
+        {
+            double heading=phase+System.Math.PI*2*(slot+.35)/count;
+            for(int ring=0;ring<5;ring++)
+            for(int step=0;step<13;step++)
+            {
+                int offset=(step+1)/2*(step%2==0?1:-1);
+                double angle=heading+offset*.14;
+                float distance=14+ring*3.2f;
+                at=new Vector2((float)System.Math.Sin(angle)*distance,(float)System.Math.Cos(angle)*distance);
+                if(ExpansionRackClear(at,2.55f)) return true;
+            }
+
+            // Use an open perimeter site if the blocks near the courtyard are full.
+            for(int edge=0;edge<4;edge++)
+            for(int step=-6;step<=6;step++)
+            {
+                float along=step*6;
+                float limit=edge%2==0?42:-42;
+                at=edge<2?new Vector2(limit,along):new Vector2(along,limit);
+                if(ExpansionRackClear(at,1.65f)) return true;
+            }
+            at=Vector2.zero;
+            return false;
+        }
+
+        private bool ExpansionRackClear(Vector2 at,float clearance)
+        {
+            if(Blocked(at,clearance)) return false;
+            foreach(var cache in Layout.Caches)
+            {
+                Vector2 p=new(cache.X,cache.Z);
+                if((at-p).sqrMagnitude<4) return false;
+            }
+            return true;
         }
 
         public bool Blocked(Vector2 point, float margin)

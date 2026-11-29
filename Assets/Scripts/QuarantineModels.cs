@@ -85,27 +85,32 @@ namespace Zone04
         private readonly int variant;
         private readonly Transform mutation;
         private static readonly string[] Coats={
-            "466845","AB584B","596A79","848C44","855C99","7F3F48","C48544","875545","58468A"
+            "466845","AB584B","596A79","848C44","855C99","7F3F48","C48544","875545","58468A",
+            "4B665B","465866","577440","984B4F"
         };
-        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f};
+        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f,.52f,.59f,.89f,1.23f,.99f,1.12f};
         private static readonly string[] WeaponFinishes={
-            "5C8890","BD7B4B","7D9B9D","7F9C5D","9A8A55","6675AA","749B83","B06C5D","8573A3","4B9EB5"
+            "5C8890","BD7B4B","7D9B9D","7F9C5D","9A8A55","6675AA","749B83","B06C5D","8573A3","4B9EB5",
+            "8F909C","597A72","A17650","AF8B62","798BAA","82BEC8"
         };
 
         public ActorModel(Transform parent, string name, int variant, bool player)
         {
             human = player;
             this.variant=variant;
-            baseScale = variant == 5 ? 1.45f : variant == 2 || variant == 6 || variant == 7 ? 1.17f : variant == 1 ? .89f : 1;
+            baseScale=variant switch {
+                5=>1.45f, 10=>1.30f, 12=>1.14f, 2 or 6 or 7=>1.17f, 1=>.89f, 9=>.86f, _=>1
+            };
             string coat = player ? "327583" : Coats[variant];
             string accent = player ? "76E2DF" : variant switch {
-                3=>"BDEA6B",4=>"FF9ADD",6=>"FFD783",7=>"FFA866",8=>"C9A8FE",_=>"A7C486"
+                3=>"BDEA6B",4=>"FF9ADD",6=>"FFD783",7=>"FFA866",8=>"C9A8FE",
+                9=>"AACBB4",10=>"86B6D9",11=>"D1F079",12=>"F68576",_=>"A7C486"
             };
             string dark = player ? "253D48" : variant == 2 ? "404E5C" : "43413B";
             string skin = player ? "B78D68" : variant == 4 ? "C896BB" : "A4B67A";
 
             Root = Models.Node(parent, name, Vector3.zero);
-            Root.localScale = Vector3.one * baseScale;
+            Root.localScale=variant==9?new Vector3(1.08f,.59f,1.20f)*baseScale:Vector3.one*baseScale;
             hips = Models.Node(Root, "Pelvis", new Vector3(0,.86f,0));
             Models.Part(hips,"Belt","torso",Vector3.zero,new Vector3(.53f,.27f,.35f),dark);
             torso = Models.Node(hips,"Spine",new Vector3(0,.07f,0));
@@ -140,6 +145,17 @@ namespace Zone04
                         new Vector3(.36f,.52f,.29f),accent);
             }
 
+            if(variant==10)
+            {
+                Models.Block(torso,"Shield",new Vector3(-.09f,.37f,.37f),.78f,.92f,.12f,"526C85");
+                Models.Block(torso,"Shield inset",new Vector3(-.09f,.53f,.44f),.57f,.14f,.035f,accent);
+            }
+            if(variant==11 || variant==12)
+            {
+                for(int side=-1;side<=1;side+=2)
+                    Models.Part(torso,"Growth","bush",new Vector3(side*.28f,.44f,variant==11?.22f:-.21f),
+                        new Vector3(.38f,.48f,.30f),accent);
+            }
             if(variant==7 || variant==8)
             {
                 mutation=Models.Part(torso,variant==7?"Swollen core":"Regrowth tissue","bush",
@@ -193,8 +209,16 @@ namespace Zone04
         {
             float length=WeaponLengths[index];
             Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,WeaponFinishes[index]);
-            Models.Block(weapon,"Stock",new Vector3(0,-.026f,-length*.41f),.15f,.20f,length*.25f,"273A44");
-            Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,.18f,.17f,"353942");
+            if(index==10)
+            {
+                Models.Block(weapon,"Grip",new Vector3(0,-.13f,-.14f),.11f,.24f,.15f,"54484A");
+                Models.Block(weapon,"Cylinder",new Vector3(0,.02f,.028f),.21f,.18f,.19f,"ABB3BD");
+            }
+            else
+            {
+                Models.Block(weapon,"Stock",new Vector3(0,-.026f,-length*.41f),.15f,.20f,length*.25f,"273A44");
+                Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,index==11?.27f:.18f,.17f,"353942");
+            }
             Transform muzzle = Models.Part(weapon,"Barrel","barrel", new Vector3(0,.023f,length*.41f),
                 new Vector3(.077f,length*.38f,.077f),"374B56");
             muzzle.localRotation = Quaternion.Euler(90,0,0);
@@ -218,7 +242,22 @@ namespace Zone04
                 for(int side=-1;side<=1;side+=2)
                     Models.VisualOnly(Models.Block(weapon,"Pulse rail",new Vector3(side*.10f,.037f,.35f),.037f,.074f,.38f,"83EAEB"));
             }
-            if (index == 3 || index == 5)
+            if(index==12)
+            {
+                for(int side=-1;side<=1;side+=2)
+                    Models.Block(weapon,"Double barrel",new Vector3(side*.055f,.033f,.34f),
+                        .065f,.072f,.57f,"526674");
+            }
+            if(index==14)
+                Models.Block(weapon,"Long magazine",new Vector3(0,-.18f,.03f),.11f,.28f,.20f,"627494");
+            if(index==15)
+            {
+                Models.Block(weapon,"Cooling sleeve",new Vector3(0,.025f,.34f),.21f,.18f,.42f,"4B6C89");
+                for(int side=-1;side<=1;side+=2)
+                    Models.VisualOnly(Models.Block(weapon,"Cold chamber",new Vector3(side*.11f,.04f,.33f),
+                        .031f,.071f,.30f,"C4F7FF"));
+            }
+            if (index == 3 || index == 5 || index == 13)
                 Models.Block(weapon,"Scope",new Vector3(0,.12f,.035f),.075f,.083f,.21f,"B3C3BD");
         }
 
@@ -234,16 +273,17 @@ namespace Zone04
         {
             cycle += dt * (human ? 10.5f : 8f) * Mathf.Lerp(.4f,1.45f,move);
             float swing = Mathf.Sin(cycle)*move;
+            bool crawling=variant==9;
             Root.rotation = Quaternion.Euler(0,bodyYaw,0);
-            hips.localPosition = new Vector3(0,.86f + Mathf.Abs(swing)*.066f - dash*.23f,0);
-            torso.localRotation = Quaternion.Euler(dash*36 + attack*26 - recoil*7,
+            hips.localPosition = new Vector3(0,(crawling?.71f:.86f) + Mathf.Abs(swing)*.066f - dash*.23f,0);
+            torso.localRotation = Quaternion.Euler((crawling?46:0)+dash*36 + attack*26 - recoil*7,
                 human ? Mathf.DeltaAngle(bodyYaw,aimYaw) : 0, swing*4);
-            head.localRotation = Quaternion.Euler(-dash*20-attack*12,0,0);
+            head.localRotation = Quaternion.Euler((crawling?-30:0)-dash*20-attack*12,0,0);
             leftLeg.localRotation = Quaternion.Euler(swing*35 + dash*33,0,-3);
             rightLeg.localRotation = Quaternion.Euler(-swing*35-dash*38,0,3);
             leftLeg.GetChild(1).localRotation = Quaternion.Euler(Mathf.Max(0,-swing)*29+dash*18,0,0);
             rightLeg.GetChild(1).localRotation = Quaternion.Euler(Mathf.Max(0,swing)*29+dash*26,0,0);
-            float guard = human ? -61 : -29;
+            float guard = human ? -61 : crawling ? -70 : -29;
             leftArm.localRotation = Quaternion.Euler(guard-swing*13-attack*49+reload*50,0,-13);
             rightArm.localRotation = Quaternion.Euler(guard+swing*13-attack*59+reload*29,0,13);
             if(mutation!=null)

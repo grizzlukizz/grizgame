@@ -32,7 +32,10 @@ namespace Zone04
             ("Service truck",5.2f,2.2f,2.15f,"8B828E"), ("Generator",3.4f,2.45f,1.87f,"988668"),
             ("Fountain",3.3f,3.1f,.67f,"779CA8"), ("Shelter",4.15f,2.5f,2.21f,"6A8994"),
             ("Derelict tram",6.1f,2.52f,2.37f,"9A5766"), ("Repair workshop",3.8f,3.3f,2.06f,"6A8B83"),
-            ("Checkpoint",3.7f,2.35f,1.84f,"777E96"), ("Forklift",2.5f,2.10f,1.57f,"C69757")
+            ("Checkpoint",3.7f,2.35f,1.84f,"777E96"), ("Forklift",2.5f,2.10f,1.57f,"C69757"),
+            ("Road barrier",4.30f,1.10f,1.00f,"A3A49C"), ("Pipe stack",4.35f,2.45f,1.20f,"637C81"),
+            ("Transit shelter",3.80f,2.05f,2.10f,"587D89"), ("Water tank",3.30f,2.50f,1.69f,"698D98"),
+            ("Site office",4.70f,2.80f,2.24f,"8F747E"), ("Radio trailer",3.80f,2.30f,2.08f,"748C60")
         };
 
         internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
@@ -116,26 +119,33 @@ namespace Zone04
                 if(room) Covers.Add(candidate);
             }
 
-            int count=rng.Next(3,6);
+            AddCaches(rng,rng.Next(3,6),false);
+            AddLandmarks();
+            var extra=new Random(seed ^ 0x90AD2);
+            AddCaches(extra,extra.Next(6,10),true);
+        }
+
+        private void AddCaches(Random rng,int count,bool extra)
+        {
             for(int attempt=0;attempt<220 && Caches.Count<count;attempt++)
             {
                 float x=rng.Next(-39,40), z=rng.Next(-39,40);
                 if(x*x+z*z<265) continue;
                 if(Covers.Exists(c=>c.DistanceSquared(x,z)<1.55f*1.55f)) continue;
                 if(Caches.Exists(c=>(c.X-x)*(c.X-x)+(c.Z-z)*(c.Z-z)<64)) continue;
-                int stock=rng.Next(3);
+                int stock=rng.Next(extra?5:3);
                 Caches.Add(stock switch {
-                    0=>(x,z,36,0,0), 1=>(x,z,12,30,0), _=>(x,z,10,0,180)
+                    0=>(x,z,36,0,0), 1=>(x,z,12,30,0), 2=>(x,z,10,0,180),
+                    3=>(x,z,62,0,0), _=>(x,z,24,21,220)
                 });
             }
-            AddLandmarks();
         }
 
         private void AddLandmarks()
         {
             var rng=new Random(Seed ^ 0x461939);
-            int desired=Covers.Count+3+rng.Next(2);
-            for(int attempt=0;attempt<160 && Covers.Count<desired;attempt++)
+            int desired=Covers.Count+5+rng.Next(2);
+            for(int attempt=0;attempt<240 && Covers.Count<desired;attempt++)
             {
                 var candidate=new Cover(rng.Next(-38,39),rng.Next(-38,39),
                     rng.Next(OriginalCoverCount,CoverModels.Length),rng.Next(2)==0);
