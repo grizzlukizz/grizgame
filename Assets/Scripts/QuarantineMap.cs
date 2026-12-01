@@ -19,10 +19,10 @@ namespace Zone04
         private QuarantineNavigation regularRoutes, heavyRoutes;
         internal IReadOnlyList<Rect> CoverAreas => obstacles.Areas;
 
-        public QuarantineMap(Transform parent, bool generated, int seed)
+        public QuarantineMap(Transform parent, bool generated, int seed,int chapter=-1)
         {
             Root = Models.Node(parent, "Arena", Vector3.zero);
-            Layout=new ArenaLayout(generated,seed);
+            Layout=new ArenaLayout(generated,seed,chapter);
             var palette=ArenaLayout.Palettes[Layout.Palette];
             float width=Layout.RoadWidth;
             Models.VisualOnly(Models.Block(Root,"Terrain",new Vector3(0,-.18f,0),92,.35f,92,palette.Ground));
@@ -73,6 +73,7 @@ namespace Zone04
             obstacles.Add(area);
             if(height>=1.9f && kind<ArenaLayout.OriginalCoverCount) phoneWalls.Add(area);
             Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,definition.Color);
+            Models.VisualOnly(Models.Block(root,"Lower trim",new Vector3(0,.16f,0),width+.035f,.17f,depth+.045f,"526671"));
             if(kind>=ArenaLayout.OriginalCoverCount) DetailLandmark(root,kind,width,depth,height);
             else if(kind>=6) DetailCover(root,kind,width,depth,height);
             if (kind==0 || kind==2)
@@ -88,7 +89,7 @@ namespace Zone04
                     for (int i=-2; i<=2; i++)
                         Models.Block(root,"Window",new Vector3(i*.93f,1.46f,side*depth/2),.75f,.54f,.04f,"466879");
                     for (int i=-1; i<=1; i+=2)
-                        Models.Block(root,"Tire",new Vector3(i*1.75f,.41f,side*(depth/2-.04f)),.63f,.62f,.15f,"333945");
+                        Models.Wheel(root,new Vector3(i*1.75f,.41f,side*depth*.50f),.65f,.20f);
                 }
             }
             if (kind==4 || kind==5)
@@ -117,7 +118,7 @@ namespace Zone04
                 Models.Block(root,"Cargo panel",new Vector3(-.65f,1.31f,0),2.45f,1.28f,depth+.04f,"A69AA1");
                 for(int side=-1;side<=1;side+=2)
                 for(int x=-1;x<=1;x+=2)
-                    Models.Block(root,"Wheel",new Vector3(x*1.65f,.45f,side*depth*.485f),.67f,.72f,.16f,"303840");
+                    Models.Wheel(root,new Vector3(x*1.65f,.45f,side*depth*.502f),.72f,.21f);
             }
             else if(kind==7)
             {
@@ -151,6 +152,9 @@ namespace Zone04
                     for(int window=-2;window<=2;window++)
                         Models.Block(root,"Tram window",new Vector3(window*1.02f,1.66f,side*depth*.5f),
                             .82f,.52f,.045f,"375868");
+                    for(int side=-1;side<=1;side+=2)
+                    for(int axle=-1;axle<=1;axle+=2)
+                        Models.Wheel(root,new Vector3(axle*width*.32f,.40f,side*depth*.49f),.60f,.20f);
                     Models.Block(root,"Destination panel",new Vector3(width*.5f,1.96f,.03f),.07f,.22f,1.22f,"F2C897");
                     break;
                 case 11:
@@ -173,7 +177,7 @@ namespace Zone04
                     {
                         Models.Block(root,"Lift rail",new Vector3(width*.44f,1.2f,side*.47f),.15f,2.19f,.12f,"454D53");
                         Models.Block(root,"Fork",new Vector3(width*.44f,.25f,side*.47f),.37f,.13f,.17f,"3B4856");
-                        Models.Block(root,"Tire",new Vector3(-.58f,.37f,side*depth*.5f),.60f,.66f,.18f,"323C48");
+                        Models.Wheel(root,new Vector3(-.58f,.37f,side*depth*.505f),.66f,.22f);
                     }
                     Models.Block(root,"Cab visor",new Vector3(-.33f,height+.05f,0),1.19f,.14f,1.18f,"455866");
                     break;

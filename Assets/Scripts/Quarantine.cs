@@ -13,7 +13,10 @@ namespace Zone04
             public EnemyKind Kind;
             public ActorModel Model;
             public Enemy NextInCell;
-            public Vector2 Position, Direction, Aim;
+            public Vector2 Position, Direction, Aim, Reposition;
+            public int Side;
+            public float RepositionUntil;
+            public bool HasReposition;
             public float Hp, MaxHp, Armor, Speed, Radius, Windup, Cooldown, Swing, Charge, NextHitCredit, RecoverAt, SlowUntil;
             public bool Called;
         }
@@ -138,6 +141,7 @@ namespace Zone04
             LoadDisplayOptions();
             QualitySettings.shadowDistance=45;
             best=PlayerPrefs.GetInt("Zone04.Best");
+            campaignCompleted=Mathf.Clamp(PlayerPrefs.GetInt("Zone04.CampaignCompleted"),0,SignalMission.ChapterCount);
             difficulty=Mathf.Clamp(PlayerPrefs.GetInt("Zone04.Difficulty",1),0,2);
             showMap=PlayerPrefs.GetInt("Zone04.Map",1)==1;
             extractionEnabled=PlayerPrefs.GetInt("Zone04.Extraction",0)==1;
@@ -194,15 +198,19 @@ namespace Zone04
             StartMatch(true,seed);
         }
 
-        private void StartStory() => StartMatch(false,1521,true);
+        private void StartStory(int chapter)
+        {
+            if(SignalMission.Available(chapter,campaignCompleted))
+                StartMatch(false,SignalMission.GetChapter(chapter).Seed,chapter);
+        }
 
         private void RetryMatch()
         {
-            if(story!=null) StartStory();
+            if(story!=null) StartStory(story.ChapterIndex);
             else StartMatch(generated,map.Layout.Seed);
         }
 
-        private void StartMatch(bool randomMap,int? fixedSeed=null,bool storyMode=false)
+        private void StartMatch(bool randomMap,int? fixedSeed=null,int chapter=-1)
         {
             if (arenaContents!=null)
             {
@@ -210,13 +218,13 @@ namespace Zone04
                 Destroy(arenaContents.gameObject);
             }
             arenaContents=Models.Node(null,"Match",Vector3.zero);
-            map=new QuarantineMap(arenaContents,randomMap,fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):0));
+            map=new QuarantineMap(arenaContents,randomMap,fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):0),chapter);
             player=new ActorModel(arenaContents,"Scout",0,true);
             loadout=new WeaponLoadout(0,Weapons[0].Capacity);
             player.Equip(ActiveWeapon);
             generated=randomMap;
-            story=storyMode ? new SignalMission() : null;
-            extraction=!storyMode && extractionEnabled ? new ExtractionMission() : null;
+            story=chapter>=0 ? new SignalMission(chapter) : null;
+            extraction=story==null && extractionEnabled ? new ExtractionMission() : null;
             raidTimer=hurtFlash=fallTime=0;
             suppressShotUntilRelease=true;
             enemies.Clear(); shots.Clear(); supplies.Clear();
@@ -241,7 +249,8 @@ namespace Zone04
             rest=3; spawnTimer=shotTimer=reloadTimer=elapsed=dashReady=dashTime=0;
             speed=armor=1;
             dashCooldown=2.4f;
-            position=Vector2.zero;
+            position=playerVelocity=Vector2.zero;
+            enemySpawnCount=0;
             bodyYaw=aimYaw=0;
             aim=Vector2.up;
             recoil=0;
@@ -260,12 +269,12 @@ namespace Zone04
             {
                 if (Input.GetKeyDown(KeyCode.Alpha1)) StartMatch(false);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) StartGenerated();
-                else if (Input.GetKeyDown(KeyCode.Alpha3)) state=ScreenState.Briefing;
+                else if (Input.GetKeyDown(KeyCode.Alpha3)) OpenCampaign();
             }
             else if (state==ScreenState.Briefing)
             {
                 if(Input.GetKeyDown(KeyCode.Escape)) state=ScreenState.Title;
-                else if(Input.GetKeyDown(KeyCode.Return)) StartStory();
+                else if(Input.GetKeyDown(KeyCode.Return)) StartStory(selectedChapter);
             }
             else if (state==ScreenState.Settings && Input.GetKeyDown(KeyCode.Escape))
                 state=settingsBack;
@@ -279,7 +288,10 @@ namespace Zone04
                 state=ScreenState.Playing;
             }
             else if ((state==ScreenState.Defeat || state==ScreenState.Victory) && Input.GetKeyDown(KeyCode.Return))
-                RetryMatch();
+            {
+                if(state==ScreenState.Victory && story!=null) ContinueCampaign();
+                else RetryMatch();
+            }
             else if (state==ScreenState.Playing)
             {
                 if (Input.GetKeyDown(KeyCode.Escape))
@@ -366,6 +378,7 @@ namespace Zone04
             {
                 position=map.Move(position,key*6.4f*speed*dt,.37f);
             }
+            if(dt>0) playerVelocity=Vector2.Lerp(playerVelocity,(position-previous)/dt,Mathf.Clamp01(dt*14));
             FocusCamera(position);
             if (!dashing)
             {
@@ -390,6 +403,7 @@ namespace Zone04
                 else Collect();
             }
             else if (Input.GetKeyDown(KeyCode.F)) Collect();
+            if(state!=ScreenState.Playing) return;
             float reloadPose=reloadTimer>0 ? Mathf.Sin(Mathf.PI*reloadTimer/ReloadDuration) : 0;
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
             if(story!=null) UpdateStoryThreats(dt);
@@ -772,6 +786,7 @@ namespace Zone04
             int variant=(int)kind;
             var stats=EnemyStats[variant];
             var e=new Enemy { Kind=kind, Position=point, Direction=Vector2.up,
+                Side=(enemySpawnCount++ & 1)==0?-1:1,
                 Hp=(31+wave*4.5f)*(.88f+difficulty*.24f)*stats.Health,
                 Speed=stats.Speed*(.93f+.115f*difficulty),Radius=stats.Radius };
             e.MaxHp=e.Hp;
@@ -859,7 +874,7 @@ namespace Zone04
                             e.Called=true;
                             Sound("call",.7f);
                             Vector2 side=new(e.Aim.y,-e.Aim.x);
-                            foreach(int sign in new[]{-1,1})
+                            for(int sign=-1;sign<=1;sign+=2)
                             {
                                 Vector2 at=e.Position+side*1.35f*sign;
                                 if(!map.Blocked(at,.4f) && Vector2.Distance(position,at)>1.1f)
@@ -870,21 +885,25 @@ namespace Zone04
                             Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10,e.Position);
                     }
                 }
-                else if(e.Cooldown<=0 && clear && gap<=(ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach))
+                else if(e.Cooldown<=0 && clear && gap<=(ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach)
+                    && (!charging || gap<=reach || OpenCharge(e,toPlayer/gap,gap,reach)))
                 {
                     e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:.29f;
-                    e.Aim=toPlayer.normalized;
-                    if(e.Aim.sqrMagnitude<.01f) e.Aim=e.Direction;
+                    e.Aim=AttackAim(e,toPlayer,gap,ranged,charging,reach);
+                    e.HasReposition=false;
+                    e.RepositionUntil=0;
                     e.Direction=e.Aim;
                 }
-                else if(!clear || gap>(ranged?6.6f:reach*.8f))
+                else if(!clear || gap>(ranged?6.6f:reach*.8f) || (ranged && gap<3.6f))
                 {
-                    Vector2 point=map.Guide(e.Position,position,e.Radius,reach*.92f);
+                    Vector2 point=EnemyMoveTarget(e,toPlayer,gap,clear,ranged,reach);
                     Vector2 direction=(point-e.Position).normalized;
-                    if((point-position).sqrMagnitude<.01f)
-                        direction+=SeparateEnemy(e);
+                    if((point-position).sqrMagnitude<.01f || (point-e.Position).sqrMagnitude>.8f)
+                        direction+=Vector2.ClampMagnitude(SeparateEnemy(e),.56f);
                     float stride=Mathf.Min(moveSpeed*dt,Vector2.Distance(e.Position,point));
                     e.Position=map.Move(e.Position,direction.normalized*stride,e.Radius);
+                    if(e.HasReposition && (e.Position-e.Reposition).sqrMagnitude<.10f)
+                        e.RepositionUntil=0;
                     if((e.Position-previous).sqrMagnitude>.00001f)
                         e.Direction=(e.Position-previous).normalized;
                 }
@@ -968,7 +987,9 @@ namespace Zone04
         {
             Transform model=Models.Block(arenaContents,credits>0?"Credit cache":"Supplies",World(p,.25f),
                 .78f,.49f,.63f,credits>0?"C093D8":heal>0?"82C681":"AF9263");
-            Models.Block(model,"Lid band",new Vector3(0,.24f,0),.14f,.025f,.61f,"E4EAD4");
+            Models.VisualOnly(Models.Block(model,"Lid",new Vector3(0,.227f,0),.80f,.094f,.65f,"516D72"));
+            Models.VisualOnly(Models.Block(model,"Identification strip",new Vector3(0,.283f,0),.41f,.033f,.16f,
+                credits>0?"DFC4F2":heal>0?"A3E5AB":"F2CC80"));
             supplies.Add(new Supply { Model=model, Position=p, Ammo=rounds, Heal=heal, Credits=credits });
         }
 
@@ -1140,7 +1161,8 @@ namespace Zone04
                 return;
             }
             Fill(new Rect(0,0,w,h),new Color(.03f,.08f,.14f,.71f));
-            DrawPause(w,h);
+            if(state==ScreenState.Victory && story!=null) DrawCampaignResult(w,h);
+            else DrawPause(w,h);
         }
 
         private Vector2 Project(Vector2 location,float height,float scale)
@@ -1257,8 +1279,8 @@ namespace Zone04
                 GUI.Label(new Rect(x+32,y+368,440,24),seedError,small);
             if(GUI.Button(new Rect(x+32,y+403,440,47),"1   Классическая карта",button)) StartMatch(false);
             if(GUI.Button(new Rect(x+32,y+461,440,47),"2   Случайная карта",button)) StartGenerated();
-            if(GUI.Button(new Rect(x+32,y+517,440,47),"3   Сюжет · Последний сигнал",button))
-                state=ScreenState.Briefing;
+            if(GUI.Button(new Rect(x+32,y+517,440,47),"3   Сюжетная кампания",button))
+                OpenCampaign();
             if(GUI.Button(new Rect(x+32,y+582,214,41),"Настройки",button))
                 OpenSettings();
             if(GUI.Button(new Rect(x+258,y+582,214,41),"Выйти",button)) Application.Quit();
@@ -1267,21 +1289,32 @@ namespace Zone04
 
         private void DrawBriefing(float w,float h)
         {
-            float x=w/2-310,y=h/2-170;
-            Panel(new Rect(x,y,620,340),StoryViolet);
-            GUI.Label(new Rect(x+24,y+20,570,37),"СЮЖЕТНАЯ МИССИЯ · ОКОЛО 10 МИН",text);
-            GUI.Label(new Rect(x+24,y+56,570,75),SignalMission.Title,headline);
-            GUI.Label(new Rect(x+27,y+140,566,85),
-                "Ретранслятор «Маяк-4» замолчал, а координаты полевого госпиталя остались в местном архиве. " +
-                "Восстанови связь, передай журнал и дождись эвакуации.",storyRadio);
-            if(GUI.Button(new Rect(x+26,y+237,568,48),"Начать · Enter",button)) StartStory();
-            if(GUI.Button(new Rect(x+26,y+292,568,35),"Назад · Esc",button)) state=ScreenState.Title;
+            float x=w/2-325,y=h/2-224;
+            Panel(new Rect(x,y,650,448),StoryViolet);
+            GUI.Label(new Rect(x+24,y+15,602,78),"Кампания",headline);
+            for(int i=0;i<SignalMission.ChapterCount;i++)
+            {
+                Rect row=new(x+26,y+100+i*48,598,42);
+                bool unlocked=SignalMission.Available(i,campaignCompleted);
+                bool enabled=GUI.enabled;
+                Color color=GUI.color;
+                GUI.enabled=unlocked;
+                if(i==selectedChapter) GUI.color=StoryViolet;
+                string status=i<campaignCompleted?"Пройдено":unlocked?"Доступно":"Закрыто";
+                if(GUI.Button(row,$"{i+1}   {SignalMission.GetChapter(i).Title}   ·   {status}",button))
+                    selectedChapter=i;
+                GUI.enabled=enabled;
+                GUI.color=color;
+            }
+            GUI.Label(new Rect(x+27,y+257,596,61),SignalMission.GetChapter(selectedChapter).Brief,storyRadio);
+            if(GUI.Button(new Rect(x+26,y+329,598,47),"Начать главу · Enter",button)) StartStory(selectedChapter);
+            if(GUI.Button(new Rect(x+26,y+393,598,35),"Назад · Esc",button)) state=ScreenState.Title;
         }
 
         private void DrawHud(float w,float h)
         {
             Panel(new Rect(22,22,282,92),Mint);
-            GUI.Label(new Rect(36,33,254,28),story!=null?SignalMission.Title:map.Layout.Name,text);
+            GUI.Label(new Rect(36,33,254,28),story!=null?story.Info.Title:map.Layout.Name,text);
             string power=economy.Powered?"Питание подано":"Нет питания";
             power+=" · Рикошет "+phoneSignal.RicochetPercent+"%";
             GUI.Label(new Rect(36,61,254,25),power,small);
@@ -1415,7 +1448,7 @@ namespace Zone04
             GUI.Label(new Rect(x+24,y+23,444,83),title,headline);
             int seconds=(int)elapsed;
             string summary=story!=null
-                ? $"{seconds/60:00}:{seconds%60:00} · Устранено {kills} · Радиозаписи {storyLogsFound}/{StoryLogs.Length}"
+                ? $"{seconds/60:00}:{seconds%60:00} · Устранено {kills} · Радиозаписи {storyLogsFound}/{StoryLogCount}"
                 : $"Волна {wave}  ·  Устранено {kills}  ·  Рекорд {best}";
             GUI.Label(new Rect(x+27,y+106,438,27),summary,small);
             string accuracy=projectilesFired==0?"—":((float)projectilesHit/projectilesFired).ToString("P0");
@@ -1437,12 +1470,15 @@ namespace Zone04
             }
             if(GUI.Button(new Rect(x+26,y+292,212,46),"Настройки",button)) OpenSettings();
             if(GUI.Button(new Rect(x+252,y+292,212,46),"Главное меню",button))
-            {
-                SaveBest();
-                StartMatch(generated);
-                state=ScreenState.Title;
-                FocusCamera(position-Vector2.right*4,true);
-            }
+                ReturnToTitle();
+        }
+
+        private void ReturnToTitle()
+        {
+            SaveBest();
+            StartMatch(generated);
+            state=ScreenState.Title;
+            FocusCamera(position-Vector2.right*4,true);
         }
     }
 }

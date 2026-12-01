@@ -84,8 +84,9 @@ namespace Zone04
                 if(other==enemy || other.Hp<=0) continue;
                 Vector2 away=point-other.Position;
                 float separation=enemy.Radius+other.Radius;
-                if(away.sqrMagnitude>0 && away.sqrMagnitude<separation*separation*.7f)
-                    push+=away*1.35f;
+                float distance=away.sqrMagnitude;
+                if(distance>=separation*separation*.7f) continue;
+                push+=distance>.0001f?away*1.35f:Vector2.right*(enemy.Side*.24f);
             }
             return push;
         }

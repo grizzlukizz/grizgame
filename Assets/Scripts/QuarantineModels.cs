@@ -64,6 +64,13 @@ namespace Zone04
             return Part(parent, name, "panel", position, new Vector3(w,h,d), color);
         }
 
+        public static void Wheel(Transform parent,Vector3 position,float diameter,float depth)
+        {
+            Part(parent,"Tire","tire",position,new Vector3(diameter,diameter,depth),"303941");
+            Transform hub=Part(parent,"Wheel hub","barrel",position,new Vector3(diameter*.59f,depth*.76f,diameter*.59f),"85929A");
+            hub.localRotation=Quaternion.Euler(90,0,0);
+        }
+
         public static void VisualOnly(Transform root)
         {
             foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>())
@@ -118,10 +125,21 @@ namespace Zone04
             Models.Part(torso,"Jacket","torso",new Vector3(0,.35f,0),new Vector3(.66f,.66f,.38f),coat);
             Models.Block(torso,"Chest straps",new Vector3(0,.39f,.194f),.49f,.29f,.075f,dark);
             Models.Block(torso,"Chest patch",new Vector3(-.15f,.45f,.24f),.12f,.085f,.025f,accent);
+            string gear=player?"A4B8AC":variant switch {
+                2 or 5 or 6 or 10=>"687F88",3 or 4 or 7 or 8 or 11=>accent,_=>"5D654D"
+            };
+            Models.VisualOnly(Models.Part(torso,player?"Harness plate":"Jacket panel","plate",
+                new Vector3(.105f,.322f,.239f),new Vector3(.185f,.31f,.059f),gear));
+            Models.VisualOnly(Models.Block(hips,"Belt buckle",new Vector3(0,.026f,.178f),.106f,.082f,.047f,gear));
             if (player || variant == 2 || variant == 5)
             {
                 Models.Block(torso,"Pack",new Vector3(0,.35f,-.25f),.45f,.51f,.235f,dark);
                 Models.Block(torso,"Pack marking",new Vector3(0,.44f,-.375f),.25f,.08f,.025f,accent);
+                if(player)
+                {
+                    Models.Block(torso,"Utility radio",new Vector3(-.25f,.42f,-.21f),.17f,.27f,.16f,"6D8690");
+                    Models.Block(torso,"Radio aerial",new Vector3(-.26f,.64f,-.24f),.038f,.28f,.038f,dark);
+                }
                 for (int i = -1; i <= 1; i++)
                     Models.Block(torso,"Pouch",new Vector3(i*.13f,.22f,.235f),.09f,.14f,.065f,coat);
             }
@@ -131,10 +149,13 @@ namespace Zone04
             {
                 Models.Part(head,"Helmet","helmet",new Vector3(0,.235f,-.025f),new Vector3(.39f,.26f,.37f),dark);
                 Models.Block(head,"Visor",new Vector3(0,.205f,.163f),.30f,.085f,.039f,accent);
+                Models.VisualOnly(Models.Block(head,"Visor bridge",new Vector3(0,.174f,.181f),.113f,.048f,.037f,"536F79"));
                 Models.Block(head,"Radio",new Vector3(-.226f,.29f,-.09f),.032f,.24f,.032f,dark);
             }
             else
             {
+                Models.VisualOnly(Models.Part(head,"Brow","head",new Vector3(0,.205f,.134f),
+                    new Vector3(.275f,.103f,.116f),variant==4?"885F85":"677753"));
                 Models.Block(head,"Jaw",new Vector3(0,.066f,.149f),.18f,.075f,.075f,"694E4E");
                 for (int side = -1; side <= 1; side += 2)
                     Models.Block(head,"Eye",new Vector3(side*.068f,.17f,.158f),.05f,.036f,.044f,accent);
@@ -148,8 +169,14 @@ namespace Zone04
 
             if(variant==10)
             {
-                Models.Block(torso,"Shield",new Vector3(-.09f,.37f,.37f),.78f,.92f,.12f,"526C85");
+                Models.Part(torso,"Shield","plate",new Vector3(-.09f,.37f,.37f),new Vector3(.86f,1.04f,.16f),"526C85");
+                Models.Part(torso,"Reinforcement","plate",new Vector3(-.09f,.32f,.46f),new Vector3(.53f,.62f,.063f),"66839A");
                 Models.Block(torso,"Shield inset",new Vector3(-.09f,.53f,.44f),.57f,.14f,.035f,accent);
+            }
+            if(variant is 0 or 1 or 5 or 6 or 9)
+            {
+                Models.VisualOnly(Models.Part(torso,"Back panel","plate",new Vector3(.10f,.36f,-.211f),
+                    new Vector3(.25f,.38f,.085f),gear));
             }
             if(variant==11 || variant==12)
             {
@@ -176,8 +203,9 @@ namespace Zone04
         {
             Transform arm = Models.Node(torso,"Shoulder",new Vector3(side*.34f,.54f,0));
             Models.Part(arm,"Upper arm","limb",new Vector3(0,-.17f,0),new Vector3(.23f,.43f,.25f),coat);
-            Models.Block(arm,"Shoulder plate",new Vector3(side*.043f,-.06f,0),.22f,.18f,.28f,
-                human ? accent : coat);
+            Transform shoulder=Models.Part(arm,"Shoulder plate","plate",new Vector3(side*.043f,-.06f,0),
+                new Vector3(.23f,.27f,.18f),human?accent:coat);
+            shoulder.localRotation=Quaternion.Euler(90,0,-side*18);
             Transform elbow = Models.Node(arm,"Elbow",new Vector3(0,-.36f,0));
             elbow.localRotation = Quaternion.Euler(human ? -32 : -12,0,0);
             Models.Part(elbow,"Forearm","limb",new Vector3(0,-.14f,0),new Vector3(.16f,.29f,.19f),dark);
@@ -212,6 +240,13 @@ namespace Zone04
         {
             float length=WeaponLengths[index];
             Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,WeaponFinishes[index]);
+            Models.VisualOnly(Models.Block(weapon,"Action inset",new Vector3(.076f,.025f,-length*.07f),
+                .033f,.058f,length*.21f,"243A45"));
+            Models.VisualOnly(Models.Block(weapon,"Front sight",new Vector3(0,.082f,length*.49f),
+                .041f,.068f,.063f,WeaponFinishes[index]));
+            if(index!=10)
+                Models.VisualOnly(Models.Block(weapon,"Receiver rail",new Vector3(0,.090f,-length*.025f),
+                    .089f,.032f,length*.38f,"435461"));
             if(index==10)
             {
                 Models.Block(weapon,"Grip",new Vector3(0,-.13f,-.14f),.11f,.24f,.15f,"54484A");
@@ -260,8 +295,14 @@ namespace Zone04
                     Models.VisualOnly(Models.Block(weapon,"Cold chamber",new Vector3(side*.11f,.04f,.33f),
                         .031f,.071f,.30f,"C4F7FF"));
             }
-            if (index == 3 || index == 5 || index == 13)
-                Models.Block(weapon,"Scope",new Vector3(0,.12f,.035f),.075f,.083f,.21f,"B3C3BD");
+            if (index is 3 or 5 or 13)
+            {
+                Transform optic=Models.Part(weapon,"Scope","barrel",new Vector3(0,.153f,.01f),
+                    new Vector3(.087f,index==5?.28f:.19f,.087f),"718692");
+                optic.localRotation=Quaternion.Euler(90,0,0);
+                Models.VisualOnly(Models.Block(weapon,"Optical glass",new Vector3(0,.153f,index==5?.150f:.106f),
+                    .050f,.050f,.018f,"9ED2C5"));
+            }
         }
 
         public void Collapse(float yaw,float fraction)

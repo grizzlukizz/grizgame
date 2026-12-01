@@ -4,27 +4,35 @@ namespace Zone04
 {
     public sealed partial class Quarantine
     {
-        private static readonly Vector2[] StorySites={
-            new(-14,2),new(-24,-12),new(23,-16),new(18,27),new(34,32)
-        };
-        private static readonly (Vector2 Point,string Message)[] StoryLogs={
-            (new(-30,12),"Патруль: Часть жителей укрылась в старом госпитале. На крыше оставили сигнальные огни."),
-            (new(36,-24),"Техник: Ретранслятор отключился после скачка напряжения. Запасную батарею спрятали у западной дороги."),
-            (new(-6,31),"Пилот: Маршрут к госпиталю свободен. Успеем забрать людей, если получим координаты."),
-            (new(-4,-26),"Дозор: К южной дороге стягиваются заражённые. Выводим людей через северный квартал."),
-            (new(36,1),"Госпиталь: Включили лампы на крыше. Если нас слышно, передайте пилоту, что площадка свободна.")
-        };
         private static readonly Color StoryViolet=Models.Tint("DBB6FF");
         private SignalMission story;
-        private Transform storyMarker;
+        private Transform storyMarker, runwayLights, storyGateArm;
         private GameObject storyDefenseRing;
-        private readonly Transform[] storyLogModels=new Transform[StoryLogs.Length];
-        private int storyLogsFound, lastStoryLog;
-        private float storyLogUntil;
+        private Transform[] storySiteModels, storyLogModels;
+        private int storyLogsFound, lastStoryLog, campaignCompleted, selectedChapter;
+        private float storyLogUntil, gateOpenedAt;
         private float storySpawnTimer, bossArrival, radioUntil;
         private bool storyBossSpawned, storyBossDefeated;
 
-        private Vector2 StoryTarget => StorySites[story.Current.Site];
+        private int StoryLogCount => story.Info.Logs.Length;
+        private Vector2 SitePoint(int index)
+        {
+            SignalMission.Site site=story.Info.Sites[index];
+            return new Vector2(site.X,site.Z);
+        }
+
+        private Vector2 StoryTarget
+        {
+            get
+            {
+                var stage=story.Current;
+                Vector2 start=SitePoint(stage.Site);
+                return stage.Destination<0?start:Vector2.Lerp(start,SitePoint(stage.Destination),story.Progress);
+            }
+        }
+
+        private Vector2 LogPoint(int index) => new(story.Info.Logs[index].X,story.Info.Logs[index].Z);
+
         private bool MainRadioVisible => story!=null && !story.Complete && elapsed<radioUntil;
         private bool LogRadioVisible => story!=null && !story.Complete && elapsed<storyLogUntil;
 
@@ -33,42 +41,34 @@ namespace Zone04
             storySpawnTimer=6;
             storyLogsFound=0;
             storyLogUntil=0;
-            bossArrival=0;
+            bossArrival=gateOpenedAt=0;
+            runwayLights=storyGateArm=null;
             storyBossSpawned=storyBossDefeated=false;
             economy.Credit(180);
-            for(int i=0;i<StorySites.Length;i++)
+            storySiteModels=new Transform[story.Info.Sites.Length];
+            for(int i=0;i<storySiteModels.Length;i++)
             {
-                Transform site=Models.Node(arenaContents,"Story site "+i,World(StorySites[i]));
-                Models.VisualOnly(Models.Block(site,"Foundation",new Vector3(0,.05f,0),
-                    2.6f,.11f,2.25f,i==4?"649D86":"536D91"));
-                Models.Block(site,"Beacon",new Vector3(0,.59f,0),.57f,1.06f,.55f,
-                    i==0?"C1915E":i==4?"87CBA3":"818BC8");
-                Models.Block(site,"Status light",new Vector3(0,1.145f,0),.45f,.095f,.40f,"F6D7AF");
-                if(i==1 || i==3)
-                {
-                    Models.Block(site,"Antenna",new Vector3(0,1.48f,-.13f),.055f,.84f,.055f,"CCD5DC");
-                    Models.Block(site,"Antenna crossbar",new Vector3(0,1.71f,-.13f),.57f,.065f,.05f,"CCD5DC");
-                }
+                SignalMission.SiteModel type=story.Info.Sites[i].Model;
+                Transform model=StoryModels.BuildSite(arenaContents,World(SitePoint(i)),type);
+                storySiteModels[i]=model;
+                if(type==SignalMission.SiteModel.Beacon) runwayLights=StoryModels.BuildRunwayLights(arenaContents);
+                if(type==SignalMission.SiteModel.Gate) storyGateArm=model.Find("Barrier arm");
             }
             storyMarker=Models.Node(arenaContents,"Current objective",Vector3.zero);
             storyDefenseRing=Models.Node(storyMarker,"Defense area",Vector3.zero).gameObject;
             BuildGroundRing(storyDefenseRing.transform,SignalMission.DefenseRadius,36,"D7BAFF","A68BD5");
-            for(int i=0;i<StoryLogs.Length;i++)
-            {
-                Transform tape=Models.Node(arenaContents,"Radio log "+(i+1),World(StoryLogs[i].Point));
-                Models.Block(tape,"Locker",new Vector3(0,.35f,0),.66f,.60f,.50f,"6B7C89");
-                Models.VisualOnly(Models.Block(tape,"Recorder",new Vector3(0,.68f,.05f),.48f,.14f,.27f,"F3C886"));
-                storyLogModels[i]=tape;
-            }
+            storyLogModels=new Transform[StoryLogCount];
+            for(int i=0;i<StoryLogCount;i++)
+                storyLogModels[i]=StoryModels.BuildRecorder(arenaContents,World(LogPoint(i)));
             RefreshStory();
         }
 
         private int NearbyStoryLog()
         {
             if(story==null || story.Complete) return -1;
-            for(int i=0;i<StoryLogs.Length;i++)
+            for(int i=0;i<StoryLogCount;i++)
             {
-                Vector2 point=StoryLogs[i].Point;
+                Vector2 point=LogPoint(i);
                 if(storyLogModels[i]!=null && (position-point).sqrMagnitude<=4 && map.FirstCover(position,point)>=1)
                     return i;
             }
@@ -87,7 +87,7 @@ namespace Zone04
             economy.Credit(180);
             Drop(position,18,12);
             Sound("contract",.65f);
-            Announce($"Радиозапись {storyLogsFound}/{StoryLogs.Length} · +180 очков");
+            Announce($"Радиозапись {storyLogsFound}/{StoryLogCount} · +180 очков");
             return true;
         }
 
@@ -101,7 +101,11 @@ namespace Zone04
 
         private bool InteractStory()
         {
-            if(!StoryInteractable() || !story.TryInteract(true)) return false;
+            if(!StoryInteractable()) return false;
+            SignalMission.SiteModel type=story.Info.Sites[story.Current.Site].Model;
+            if(!story.TryInteract(true)) return false;
+            if(type==SignalMission.SiteModel.Beacon) runwayLights.gameObject.SetActive(true);
+            if(type==SignalMission.SiteModel.Gate) gateOpenedAt=elapsed;
             RefreshStory();
             return true;
         }
@@ -111,6 +115,13 @@ namespace Zone04
             if(story.Complete)
             {
                 storyMarker.gameObject.SetActive(false);
+                int progress=SignalMission.RecordCompletion(campaignCompleted,story.ChapterIndex);
+                if(progress!=campaignCompleted)
+                {
+                    campaignCompleted=progress;
+                    PlayerPrefs.SetInt("Zone04.CampaignCompleted",campaignCompleted);
+                    PlayerPrefs.Save();
+                }
                 state=ScreenState.Victory;
                 SaveBest();
                 Sound("wave");
@@ -125,6 +136,11 @@ namespace Zone04
             storyMarker.position=World(target);
             bool defend=story.Current.Seconds>0;
             storyDefenseRing.SetActive(defend);
+            if(story.Current.Destination>=0)
+            {
+                Transform vehicle=storySiteModels[story.Current.Site];
+                vehicle.rotation=Quaternion.Euler(0,Yaw(SitePoint(story.Current.Destination)-target)-90,0);
+            }
             radioUntil=elapsed+7;
             Sound("call",.68f);
             if(defend)
@@ -144,7 +160,7 @@ namespace Zone04
                 {
                     Spawn(EnemyKind.Boss,bossPoint);
                     storyBossSpawned=true;
-                    Announce("Громила идёт к площадке");
+                    Announce("Громила приближается к позиции");
                 }
             }
 
@@ -169,12 +185,55 @@ namespace Zone04
 
         private void AdvanceStory(float dt)
         {
-            if(story.Advance(dt,InsideStoryDefense(),storyBossDefeated))
-                RefreshStory();
+            if(gateOpenedAt>0)
+            {
+                float progress=Mathf.Clamp01((elapsed-gateOpenedAt)/.9f);
+                storyGateArm.localRotation=Quaternion.Euler(Mathf.SmoothStep(0,-82,progress),0,0);
+                if(progress>=1) gateOpenedAt=0;
+            }
+            SignalMission.Objective stage=story.Current;
+            bool advanced=story.Advance(dt,InsideStoryDefense(),storyBossDefeated);
+            if(stage.Destination>=0)
+            {
+                Vector2 vehiclePoint=advanced?SitePoint(stage.Destination):StoryTarget;
+                storySiteModels[stage.Site].position=World(vehiclePoint);
+                storyMarker.position=World(vehiclePoint);
+            }
+            if(advanced) RefreshStory();
         }
 
         private bool InsideStoryDefense() =>
             (position-StoryTarget).sqrMagnitude<=SignalMission.DefenseRadius*SignalMission.DefenseRadius;
+
+        private void OpenCampaign()
+        {
+            selectedChapter=Mathf.Min(campaignCompleted,SignalMission.ChapterCount-1);
+            seedEditing=false;
+            state=ScreenState.Briefing;
+        }
+
+        private void ContinueCampaign()
+        {
+            int next=story.ChapterIndex+1;
+            if(next<SignalMission.ChapterCount) StartStory(next);
+            else ReturnToTitle();
+        }
+
+        private void DrawCampaignResult(float w,float h)
+        {
+            float x=w/2-332,y=h/2-174;
+            bool ending=story.ChapterIndex==SignalMission.ChapterCount-1;
+            Panel(new Rect(x,y,664,348),StoryViolet);
+            GUI.Label(new Rect(x+24,y+18,615,36),ending?"ЭПИЛОГ":$"ГЛАВА {story.ChapterIndex+1} ПРОЙДЕНА",text);
+            GUI.Label(new Rect(x+24,y+53,617,85),ending?"Все на борту":story.Info.Title,headline);
+            GUI.Label(new Rect(x+28,y+153,606,74),story.Info.Debrief,storyRadio);
+            if(GUI.Button(new Rect(x+26,y+240,612,48),ending?"Главное меню · Enter":"Следующая глава · Enter",button))
+                ContinueCampaign();
+            if(GUI.Button(new Rect(x+26,y+300,298,33),"Повторить главу",button))
+                RetryMatch();
+            if(!ending && GUI.Button(new Rect(x+340,y+300,298,33),"Главное меню",button))
+                ReturnToTitle();
+        }
 
         private void DrawStoryHud(float w)
         {
@@ -184,16 +243,16 @@ namespace Zone04
             GUI.Label(new Rect(x+13,30,387,28),status,text);
             float distance=Vector2.Distance(position,StoryTarget);
             int seconds=Mathf.CeilToInt(story.Remaining);
-            string hint=story.Complete?"Журнал доставлен"
-                : story.Current.Seconds<=0?$"{distance:0} м до цели · E у терминала"
+            string hint=story.Complete?"Глава пройдена"
+                : story.Current.Seconds<=0?$"{distance:0} м до цели · E для действия"
                 : story.FinalDefense && seconds==0?"Уничтожь громилу и вернись в зону"
-                : $"Удержание {seconds/60:00}:{seconds%60:00}  ·  "+
+                : (story.Current.Destination>=0?"Колонна ":"Удержание ")+$"{seconds/60:00}:{seconds%60:00}  ·  "+
                     (InsideStoryDefense()?"ты в зоне":"вернись в зону");
             GUI.Label(new Rect(x+13,62,386,25),hint,small);
             if(story.Current.Seconds>0)
                 Meter(new Rect(x+13,95,388,5),1-story.Remaining/story.Current.Seconds,StoryViolet);
             if(MainRadioVisible) DrawRadio(w,141,story.Current.Radio,StoryViolet);
-            if(LogRadioVisible) DrawRadio(w,MainRadioVisible?189:141,StoryLogs[lastStoryLog].Message,Gold);
+            if(LogRadioVisible) DrawRadio(w,MainRadioVisible?189:141,story.Info.Logs[lastStoryLog].Message,Gold);
         }
 
         private void DrawRadio(float w,float y,string line,Color color)
@@ -213,10 +272,10 @@ namespace Zone04
         {
             if(story==null || story.Complete) return;
             MarkMap(area,StoryTarget,8*scale,StoryViolet);
-            for(int i=0;i<StoryLogs.Length;i++)
+            for(int i=0;i<StoryLogCount;i++)
             {
                 if(storyLogModels[i]==null) continue;
-                MarkMap(area,StoryLogs[i].Point,5*scale,Gold);
+                MarkMap(area,LogPoint(i),5*scale,Gold);
             }
         }
     }

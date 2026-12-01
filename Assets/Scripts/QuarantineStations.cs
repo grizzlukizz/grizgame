@@ -66,6 +66,9 @@ namespace Zone04
             Models.Block(stand,"Cabinet",new Vector3(0,.48f,0),1.08f,.75f,.65f,hue);
             Models.Block(stand,"Console",new Vector3(0,.89f,.05f),1.12f,.16f,.75f,"35495E");
             Models.Block(stand,"Front plate",new Vector3(0,.51f,.335f),.58f,.35f,.032f,"25374A");
+            Models.VisualOnly(Models.Block(stand,"Status display",new Vector3(0,.562f,.358f),.34f,.106f,.032f,
+                kind==StationKind.Weapon?"86B6C5":"B9DCB1"));
+            Models.VisualOnly(Models.Block(stand,"Front lip",new Vector3(0,.844f,.397f),1.04f,.053f,.089f,hue));
             if(kind==StationKind.Weapon)
             {
                 Transform rack=Models.Node(stand,"Weapon display",new Vector3(0,1.08f,.015f));

@@ -25,6 +25,10 @@ namespace Zone04
             for(int column=0;column<3;column++)
                 Models.Block(stand,"Key",new Vector3(.023f+column*.069f,1.33f-row*.071f,.178f),
                     .044f,.043f,.025f,"C4D2CD");
+            Transform cable=Models.Part(stand,"Receiver cord","tire",new Vector3(-.142f,.93f,.196f),
+                new Vector3(.218f,.28f,.038f),"283848");
+            cable.localRotation=Quaternion.Euler(0,0,16);
+            Models.Block(stand,"Coin slot",new Vector3(.247f,1.46f,.156f),.072f,.178f,.046f,"BDC4AC");
             Models.Block(stand,"Coin return",new Vector3(.079f,.92f,.15f),.22f,.09f,.04f,"313B58");
             phoneReadyLamp=Models.Block(stand,"Incoming call",new Vector3(0,1.80f,.04f),
                 .44f,.09f,.22f,"FFA9FA").gameObject;

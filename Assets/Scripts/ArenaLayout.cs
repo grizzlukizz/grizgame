@@ -61,10 +61,32 @@ namespace Zone04
         public readonly List<Cover> Covers = new();
         public readonly List<(float X,float Z,int Ammo,int Healing,int Points)> Caches = new();
 
-        public ArenaLayout(bool generated,int seed)
+        public ArenaLayout(bool generated,int seed,int chapter=-1)
         {
             Seed=seed;
             var rng=new Random(seed);
+            if(chapter==1 || chapter==2)
+            {
+                Name=chapter==1?"Госпитальный квартал":"Аэродром";
+                Palette=chapter==1?1:3;
+                RoadWidth=chapter==1?6.4f:7.2f;
+                Vertical=chapter==1?new[]{-30f,0,30}:new[]{-24f,0,24};
+                Horizontal=chapter==1?new[]{-26f,0,27}:new[]{-23f,0,34};
+                Covers.AddRange(chapter==1 ? new[]{
+                    new Cover(-24,17,4,false),new Cover(-14,15,4,true),new Cover(-7,17,16,false),
+                    new Cover(12,13,6,false),new Cover(26,15,19,false),new Cover(35,12,10,true),
+                    new Cover(-17,-17,11,true),new Cover(-33,-18,1,false),new Cover(12,-16,0,false),
+                    new Cover(24,-18,18,true),new Cover(-15,36,8,false),new Cover(15,38,5,false),
+                    new Cover(-10,-36,3,false),new Cover(25,-35,7,false)
+                } : new[]{
+                    new Cover(-34,13,4,true),new Cover(-15,12,18,true),new Cover(-11,21,0,false),
+                    new Cover(9,12,7,false),new Cover(15,21,4,true),new Cover(33,15,12,true),
+                    new Cover(-31,-13,19,false),new Cover(-12,-15,6,true),new Cover(13,-14,6,false),
+                    new Cover(34,-17,17,false),new Cover(-32,-33,0,true),new Cover(13,-33,2,false),
+                    new Cover(-11,36,10,false),new Cover(16,39,13,true)
+                });
+                return;
+            }
             if(!generated)
             {
                 Name="Классическая арена";
