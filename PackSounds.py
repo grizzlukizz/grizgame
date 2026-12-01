@@ -7,6 +7,27 @@ import struct
 import wave
 
 
+def encode(frequency, samples):
+    count = len(samples)
+    values = samples
+    best = None
+    for order in range(1, 4):
+        values = [(current - previous) % 65536 for current, previous in zip(values, (0, *values))]
+        if order == 1:
+            header = struct.pack("<ii", frequency, count)
+            best = gzip.compress(header + struct.pack(f"<{count}H", *values), mtime=0)
+        for folded in (False, True):
+            words = [value * 2 if value < 32768 else 2 * (65536 - value) - 1 for value in values] if folded else values
+            interleaved = struct.pack(f"<{count}H", *words)
+            mode = order | (0x80 if folded else 0)
+            # A negative frequency distinguishes predictive byte planes from the original delta format.
+            header = struct.pack("<iiB", -frequency, count, mode)
+            packed = gzip.compress(header + interleaved[::2] + interleaved[1::2], mtime=0)
+            if len(packed) < len(best):
+                best = packed
+    return best
+
+
 def pack(source, output):
     with wave.open(str(source), "rb") as wav:
         if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
@@ -14,13 +35,7 @@ def pack(source, output):
         count = wav.getnframes()
         samples = struct.unpack(f"<{count}H", wav.readframes(count))
         frequency = wav.getframerate()
-    previous = 0
-    steps = []
-    for sample in samples:
-        steps.append((sample - previous) % 65536)
-        previous = sample
-    data = struct.pack(f"<ii{count}H", frequency, count, *steps)
-    (output / (source.stem + ".bytes")).write_bytes(gzip.compress(data, mtime=0))
+    (output / (source.stem + ".bytes")).write_bytes(encode(frequency, samples))
 
 
 if __name__ == "__main__":

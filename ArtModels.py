@@ -9,6 +9,18 @@ import bpy
 OUT = Path(__file__).resolve().parent / "Assets" / "Resources" / "Models"
 TARGETS = set(sys.argv[sys.argv.index("--") + 1:]) if "--" in sys.argv else set()
 
+def compact_obj(path):
+    lines = []
+    for line in path.read_text().splitlines():
+        if line.startswith(("v ", "vn ")):
+            field, *values = line.split()
+            values = [value.rstrip("0").rstrip(".") if "." in value else value for value in values]
+            line = " ".join([field, *values])
+        if line and not line.startswith("#"):
+            lines.append(line)
+    path.write_text("\n".join(lines) + "\n")
+
+
 def finish(name, vertices, faces, bevel=0):
     if TARGETS and name not in TARGETS:
         return
@@ -33,8 +45,10 @@ def finish(name, vertices, faces, bevel=0):
         mod.segments = 2
         normals = part.modifiers.new("Weighted normals", "WEIGHTED_NORMAL")
         normals.keep_sharp = True
-    bpy.ops.wm.obj_export(filepath=str(OUT/f"{name}.obj"), export_selected_objects=True,
+    path = OUT / f"{name}.obj"
+    bpy.ops.wm.obj_export(filepath=str(path), export_selected_objects=True,
                           export_materials=False, forward_axis="NEGATIVE_Z", up_axis="Y")
+    compact_obj(path)
 
 def rings(name, sections, sides=8, bevel=.025):
     verts = [(rx*math.cos(2*math.pi*i/sides + math.pi/8), ry*math.sin(2*math.pi*i/sides + math.pi/8), z)

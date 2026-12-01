@@ -7,11 +7,19 @@ namespace Zone04
     internal static class Models
     {
         private static readonly Dictionary<string, Mesh> Meshes = new();
-        private static readonly Dictionary<Color32, Material> Materials = new();
+        private static readonly Dictionary<string,Color> Tints = new();
+        private static readonly List<MeshRenderer> DetailRenderers = new();
+        private static Material surface;
+        private static MaterialPropertyBlock paint;
+        private static int tintProperty;
 
         public static Color Tint(string hex)
         {
-            ColorUtility.TryParseHtmlString("#" + hex, out Color color);
+            if(!Tints.TryGetValue(hex,out Color color))
+            {
+                ColorUtility.TryParseHtmlString("#" + hex,out color);
+                Tints.Add(hex,color);
+            }
             return color;
         }
 
@@ -43,18 +51,21 @@ namespace Zone04
             geometry.localPosition = -Vector3.Scale(mesh.bounds.center, scale);
             geometry.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = geometry.gameObject.AddComponent<MeshRenderer>();
-            Color32 color = Tint(hex);
-            if (!Materials.TryGetValue(color, out Material material))
+            if(surface==null)
             {
-                Material template = Resources.Load<Material>("Surface");
-                material = template != null
-                    ? new Material(template)
-                    : new Material(Shader.Find("Standard"));
-                material.color = color;
-                material.name = "Zone 04 " + hex;
-                Materials.Add(color, material);
+                surface=Resources.Load<Material>("Surface");
+                if(surface==null)
+                {
+                    Shader shader=Shader.Find("Zone04/Surface");
+                    if(shader==null) shader=Shader.Find("Standard");
+                    surface=new Material(shader) {enableInstancing=true};
+                }
+                paint=new MaterialPropertyBlock();
+                tintProperty=Shader.PropertyToID("_Color");
             }
-            renderer.sharedMaterial = material;
+            renderer.sharedMaterial=surface;
+            paint.SetColor(tintProperty,Tint(hex));
+            renderer.SetPropertyBlock(paint);
             return pivot;
         }
 
@@ -73,11 +84,13 @@ namespace Zone04
 
         public static void VisualOnly(Transform root)
         {
-            foreach (MeshRenderer r in root.GetComponentsInChildren<MeshRenderer>())
+            root.GetComponentsInChildren(false,DetailRenderers);
+            foreach(MeshRenderer r in DetailRenderers)
             {
                 r.shadowCastingMode = ShadowCastingMode.Off;
                 r.receiveShadows = false;
             }
+            DetailRenderers.Clear();
         }
     }
 

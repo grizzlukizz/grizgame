@@ -333,14 +333,14 @@ namespace Zone04
             return cursor;
         }
 
-        public Vector2 Guide(Vector2 start, Vector2 target, float radius, float attackDistance)
+        public Vector2 Guide(Vector2 start,Vector2 target,float radius,float attackDistance,bool? clear=null)
         {
             float first=FirstCover(start,target,radius);
             if (first>=1) return target;
 
             Vector2 delta=target-start;
             float gap=delta.magnitude;
-            if (gap>0 && FirstCover(start,target)>=1)
+            if(gap>0 && (clear ?? FirstCover(start,target)>=1))
             {
                 float approach=Mathf.Max(0,1-attackDistance/gap);
                 if (approach<first) return start+delta*approach;

@@ -27,9 +27,12 @@ namespace Zone04
             return !map.Blocked(end,enemy.Radius) && map.FirstCover(enemy.Position,end,enemy.Radius)>=1;
         }
 
-        private Vector2 EnemyMoveTarget(Enemy enemy,Vector2 toPlayer,float gap,bool clear,bool ranged,float reach)
+        private static bool CanFlank(EnemyKind kind,float gap) => gap>4.1f && gap<13 &&
+            (kind is EnemyKind.Runner or EnemyKind.Crawler or EnemyKind.Berserker);
+
+        private Vector2 EnemyMoveTarget(Enemy enemy,Vector2 toPlayer,float gap,bool? clear,bool ranged,float reach)
         {
-            if(ranged && gap>.01f && (gap<3.6f || (!clear && gap<13)))
+            if(ranged && gap>.01f && (gap<3.6f || (clear==false && gap<13)))
             {
                 bool retreat=gap<3.6f;
                 if(elapsed>=enemy.RepositionUntil)
@@ -41,15 +44,14 @@ namespace Zone04
             }
             else enemy.HasReposition=false;
 
-            bool flanker=enemy.Kind is EnemyKind.Runner or EnemyKind.Crawler or EnemyKind.Berserker;
-            if(flanker && clear && gap>4.1f && gap<13)
+            if(clear==true && CanFlank(enemy.Kind,gap))
             {
                 Vector2 forward=toPlayer/gap;
                 Vector2 side=new Vector2(-forward.y,forward.x)*enemy.Side;
                 Vector2 approach=enemy.Position+forward*2.7f+side*1.50f;
                 if(CanStepTo(enemy,approach)) return approach;
             }
-            return map.Guide(enemy.Position,position,enemy.Radius,reach*.92f);
+            return map.Guide(enemy.Position,position,enemy.Radius,reach*.92f,clear);
         }
 
         private bool FindFireLane(Enemy enemy,Vector2 forward,bool retreat,out Vector2 point)

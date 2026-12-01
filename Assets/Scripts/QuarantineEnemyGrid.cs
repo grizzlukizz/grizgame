@@ -16,38 +16,57 @@ namespace Zone04
         private static int EnemyCell(Vector2 at) =>
             EnemyCellCoordinate(at.y)*EnemyGridSide+EnemyCellCoordinate(at.x);
 
-        private void ResetEnemyGrid()
-        {
-            Array.Clear(enemyGrid,0,enemyGrid.Length);
-            for(int i=enemies.Count-1;i>=0;i--)
-            {
-                Enemy enemy=enemies[i];
-                AddToEnemyGrid(enemy,EnemyCell(enemy.Position));
-            }
-        }
+        private void ClearEnemyGrid() => Array.Clear(enemyGrid,0,enemyGrid.Length);
 
         private void AddToEnemyGrid(Enemy enemy,int cell)
         {
-            enemy.NextInCell=enemyGrid[cell];
-            enemyGrid[cell]=enemy;
+            // Preserve spawn order inside a cell when two targets have the same hit distance.
+            Enemy previous=null;
+            Enemy next=enemyGrid[cell];
+            while(next!=null && next.SpawnOrder<enemy.SpawnOrder)
+            {
+                previous=next;
+                next=next.NextInCell;
+            }
+            enemy.NextInCell=next;
+            if(previous==null) enemyGrid[cell]=enemy;
+            else previous.NextInCell=enemy;
+        }
+
+        private void RemoveFromEnemyGrid(Enemy enemy,int cell)
+        {
+            Enemy previous=null;
+            for(Enemy item=enemyGrid[cell];item!=null;item=item.NextInCell)
+            {
+                if(item==enemy)
+                {
+                    if(previous==null) enemyGrid[cell]=item.NextInCell;
+                    else previous.NextInCell=item.NextInCell;
+                    enemy.NextInCell=null;
+                    return;
+                }
+                previous=item;
+            }
         }
 
         private void MoveInEnemyGrid(Enemy enemy,Vector2 previous)
         {
-            int oldCell=EnemyCell(previous), newCell=EnemyCell(enemy.Position);
+            int oldCell=EnemyCell(previous),newCell=EnemyCell(enemy.Position);
             if(oldCell==newCell) return;
-            Enemy prior=null;
-            for(Enemy item=enemyGrid[oldCell];item!=null;item=item.NextInCell)
-            {
-                if(item==enemy)
-                {
-                    if(prior==null) enemyGrid[oldCell]=enemy.NextInCell;
-                    else prior.NextInCell=enemy.NextInCell;
-                    AddToEnemyGrid(enemy,newCell);
-                    return;
-                }
-                prior=item;
-            }
+            RemoveFromEnemyGrid(enemy,oldCell);
+            AddToEnemyGrid(enemy,newCell);
+        }
+
+        private bool EnemyNear(Vector2 point,float radius)
+        {
+            int left=EnemyCellCoordinate(point.x-radius),right=EnemyCellCoordinate(point.x+radius);
+            int bottom=EnemyCellCoordinate(point.y-radius),top=EnemyCellCoordinate(point.y+radius);
+            float limit=radius*radius;
+            for(int y=bottom;y<=top;y++)
+            for(int x=left;x<=right;x++)
+            for(Enemy enemy=enemyGrid[y*EnemyGridSide+x];enemy!=null;enemy=enemy.NextInCell)
+                if((enemy.Position-point).sqrMagnitude<limit) return true;
+            return false;
         }
 
         private Enemy FindEnemyHit(Projectile shot,Vector2 delta,Vector2 end,ref float stop)

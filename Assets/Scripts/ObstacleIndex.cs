@@ -52,16 +52,12 @@ namespace Zone04
             Vector2 delta=b-a;
             float best=float.PositiveInfinity;
 
-            // Broad diagonal queries can cover most of the arena.
-            if((maxX-minX+1)*(maxY-minY+1)>36)
-            {
-                foreach(Rect area in areas)
-                {
-                    best=Math.Min(best,Trace(Expand(area,radius),a,delta));
-                    if(best==0) break;
-                }
-                return best;
-            }
+            // Long diagonal rays only visit columns that the swept segment can reach in each row.
+            bool narrowRows=maxX-minX>=2 && maxY-minY>=2 && Math.Abs(delta.y)>1e-6f;
+            Vector2 low=delta.y<0?b:a;
+            Vector2 high=delta.y<0?a:b;
+            float run=high.x-low.x;
+            float inverseRise=narrowRows?1/(high.y-low.y):0;
 
             if(query==int.MaxValue)
             {
@@ -70,16 +66,29 @@ namespace Zone04
             }
             int stamp=++query;
             for(int y=minY;y<=maxY;y++)
-            for(int x=minX;x<=maxX;x++)
             {
-                List<int> contents=cells[y*Side+x];
-                if(contents==null) continue;
-                foreach(int index in contents)
+                int left=minX,right=maxX;
+                if(narrowRows)
                 {
-                    if(visited[index]==stamp) continue;
-                    visited[index]=stamp;
-                    best=Math.Min(best,Trace(Expand(areas[index],radius),a,delta));
-                    if(best==0) return 0;
+                    float first=y==0?0:Math.Clamp((y*CellWidth-QuarantineMap.Edge-radius-low.y)*inverseRise,0,1);
+                    float last=y==Side-1?1:Math.Clamp(((y+1)*CellWidth-QuarantineMap.Edge+radius-low.y)*inverseRise,0,1);
+                    float x1=low.x+run*first;
+                    float x2=low.x+run*last;
+                    // Include adjacent cells if interpolation lands on a boundary at float precision.
+                    left=Cell(Math.Min(x1,x2)-radius-.0001f);
+                    right=Cell(Math.Max(x1,x2)+radius+.0001f);
+                }
+                for(int x=left;x<=right;x++)
+                {
+                    List<int> contents=cells[y*Side+x];
+                    if(contents==null) continue;
+                    foreach(int index in contents)
+                    {
+                        if(visited[index]==stamp) continue;
+                        visited[index]=stamp;
+                        best=Math.Min(best,Trace(Expand(areas[index],radius),a,delta));
+                        if(best==0) return 0;
+                    }
                 }
             }
             return best;

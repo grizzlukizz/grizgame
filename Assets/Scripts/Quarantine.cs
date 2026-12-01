@@ -14,7 +14,8 @@ namespace Zone04
             public ActorModel Model;
             public Enemy NextInCell;
             public Vector2 Position, Direction, Aim, Reposition;
-            public int Side;
+            public int SpawnOrder;
+            public int Side => (SpawnOrder & 1)==0?-1:1;
             public float RepositionUntil;
             public bool HasReposition;
             public float Hp, MaxHp, Armor, Speed, Radius, Windup, Cooldown, Swing, Charge, NextHitCredit, RecoverAt, SlowUntil;
@@ -154,6 +155,7 @@ namespace Zone04
             view.clearFlags=CameraClearFlags.SolidColor;
             view.backgroundColor=Models.Tint("2A4050");
             view.orthographic=true;
+            view.renderingPath=RenderingPath.Forward;
             view.gameObject.AddComponent<AudioListener>();
             audioPlayer=view.gameObject.AddComponent<AudioSource>();
             view.nearClipPlane=.15f;
@@ -239,7 +241,7 @@ namespace Zone04
             waypoint=null;
             wave=remaining=kills=0;
             maxHp=hp=100; ammo=104;
-            ResetEnemyGrid();
+            ClearEnemyGrid();
             SetupStations();
             SetupPhone();
             foreach(var cache in map.Layout.Caches)
@@ -408,7 +410,6 @@ namespace Zone04
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
             if(story!=null) UpdateStoryThreats(dt);
             else UpdateWave(dt);
-            ResetEnemyGrid();
             UpdateShots(dt);
             if (state!=ScreenState.Playing) return;
             UpdateEnemies(dt);
@@ -732,9 +733,7 @@ namespace Zone04
         private bool OpenSpawn(Vector2 candidate)
         {
             if(map.Blocked(candidate,1.3f)) return false;
-            foreach(Enemy enemy in enemies)
-                if((enemy.Position-candidate).sqrMagnitude<2.25f) return false;
-            return true;
+            return !EnemyNear(candidate,1.5f);
         }
 
         private bool InView(Vector2 at,float margin=.03f)
@@ -786,7 +785,7 @@ namespace Zone04
             int variant=(int)kind;
             var stats=EnemyStats[variant];
             var e=new Enemy { Kind=kind, Position=point, Direction=Vector2.up,
-                Side=(enemySpawnCount++ & 1)==0?-1:1,
+                SpawnOrder=enemySpawnCount++,
                 Hp=(31+wave*4.5f)*(.88f+difficulty*.24f)*stats.Health,
                 Speed=stats.Speed*(.93f+.115f*difficulty),Radius=stats.Radius };
             e.MaxHp=e.Hp;
@@ -802,6 +801,7 @@ namespace Zone04
             e.Model.Root.position=World(point);
             e.Model.Root.gameObject.SetActive(true);
             enemies.Add(e);
+            AddToEnemyGrid(e,EnemyCell(point));
         }
 
         private void UpdateEnemies(float dt)
@@ -812,7 +812,6 @@ namespace Zone04
                 Enemy e=enemies[i];
                 Vector2 toPlayer=position-e.Position;
                 float gap=toPlayer.magnitude;
-                bool clear=map.FirstCover(e.Position,position)>=1;
                 bool enraged=e.Kind==EnemyKind.Berserker && e.Hp<=e.MaxHp*.5f;
                 float mobility=(elapsed<e.SlowUntil?.62f:1)*(enraged?1.65f:1)*phoneSignal.ZombieSpeed;
                 float moveSpeed=e.Speed*mobility;
@@ -824,6 +823,10 @@ namespace Zone04
                 if(e.Kind==EnemyKind.Regenerator && elapsed>=e.RecoverAt)
                     e.Hp=Mathf.Min(e.MaxHp,e.Hp+e.MaxHp*.15f*dt);
                 bool volatileEnemy=e.Kind==EnemyKind.Bloater;
+                float attackRange=ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach;
+                bool needsSight=gap<=attackRange || (ranged && gap<13) || CanFlank(e.Kind,gap);
+                bool? clear=needsSight && e.Charge<=0 && e.Windup<=0
+                    ? map.FirstCover(e.Position,position)>=1 : (bool?)null;
                 e.Cooldown=Mathf.Max(0,e.Cooldown-dt);
                 e.Swing=Mathf.Max(0,e.Swing-dt*5f);
                 Vector2 previous=e.Position;
@@ -881,11 +884,11 @@ namespace Zone04
                                     reinforcements.Add(at);
                             }
                         }
-                        else if(gap<=reach && clear)
+                        else if(gap<=reach && map.FirstCover(e.Position,position)>=1)
                             Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10,e.Position);
                     }
                 }
-                else if(e.Cooldown<=0 && clear && gap<=(ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach)
+                else if(e.Cooldown<=0 && gap<=attackRange && clear==true
                     && (!charging || gap<=reach || OpenCharge(e,toPlayer/gap,gap,reach)))
                 {
                     e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:.29f;
@@ -894,23 +897,30 @@ namespace Zone04
                     e.RepositionUntil=0;
                     e.Direction=e.Aim;
                 }
-                else if(!clear || gap>(ranged?6.6f:reach*.8f) || (ranged && gap<3.6f))
+                else if(clear!=true || gap>(ranged?6.6f:reach*.8f) || (ranged && gap<3.6f))
                 {
                     Vector2 point=EnemyMoveTarget(e,toPlayer,gap,clear,ranged,reach);
-                    Vector2 direction=(point-e.Position).normalized;
-                    if((point-position).sqrMagnitude<.01f || (point-e.Position).sqrMagnitude>.8f)
+                    Vector2 offset=point-e.Position;
+                    float distance=offset.magnitude;
+                    Vector2 direction=distance>.00001f?offset/distance:Vector2.zero;
+                    if((point-position).sqrMagnitude<.01f || offset.sqrMagnitude>.8f)
                         direction+=Vector2.ClampMagnitude(SeparateEnemy(e),.56f);
-                    float stride=Mathf.Min(moveSpeed*dt,Vector2.Distance(e.Position,point));
+                    float stride=Mathf.Min(moveSpeed*dt,distance);
                     e.Position=map.Move(e.Position,direction.normalized*stride,e.Radius);
                     if(e.HasReposition && (e.Position-e.Reposition).sqrMagnitude<.10f)
                         e.RepositionUntil=0;
                     if((e.Position-previous).sqrMagnitude>.00001f)
                         e.Direction=(e.Position-previous).normalized;
                 }
-                MoveInEnemyGrid(e,previous);
-                e.Model.Root.position=World(e.Position);
-                e.Model.Animate(dt,Mathf.Clamp01((e.Position-previous).magnitude/(dt*moveSpeed+.001f)),
-                    Yaw(e.Direction),0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0,InView(e.Position,.16f));
+                Vector2 displacement=e.Position-previous;
+                if(displacement.sqrMagnitude>0)
+                {
+                    MoveInEnemyGrid(e,previous);
+                    e.Model.Root.position=World(e.Position);
+                }
+                bool visible=InView(e.Position,.16f);
+                e.Model.Animate(dt,Mathf.Clamp01(displacement.magnitude/(dt*moveSpeed+.001f)),
+                    visible?Yaw(e.Direction):0,0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0,visible);
                 if(state==ScreenState.Defeat) return;
             }
             foreach(Vector2 p in reinforcements)
@@ -935,6 +945,7 @@ namespace Zone04
 
         private void Detonate(Enemy enemy)
         {
+            RemoveFromEnemyGrid(enemy,EnemyCell(enemy.Position));
             ReleaseEnemyModel(enemy);
             if(!reducedFlashes)
             {
@@ -951,6 +962,7 @@ namespace Zone04
         private void Kill(Enemy e)
         {
             enemies.Remove(e);
+            RemoveFromEnemyGrid(e,EnemyCell(e.Position));
             ReleaseEnemyModel(e);
             kills++;
             fieldContract?.RecordKill(e.Kind);
@@ -1173,8 +1185,12 @@ namespace Zone04
 
         private void DrawThreats(float scale)
         {
+            bool hunt=fieldContract?.Kind==ContractKind.Hunt;
             foreach(Enemy e in enemies)
             {
+                bool showHealth=e.Kind==EnemyKind.Boss || e.Hp<e.MaxHp;
+                bool huntTarget=hunt && HordeRules.IsElite(e.Kind);
+                if(!showHealth && !huntTarget && e.Windup<=0) continue;
                 Vector2 point=Project(e.Position,e.Kind==EnemyKind.Boss?2.8f:2.1f,scale);
                 if(point.x<-100||point.x>Screen.width/scale+100||point.y<-100||point.y>Screen.height/scale+100)
                     continue;
@@ -1184,11 +1200,11 @@ namespace Zone04
                     EnemyKind.Bloater=>BlastWarning,
                     _=>Gold
                 };
-                if(e.Kind==EnemyKind.Boss || e.Hp<e.MaxHp)
+                if(showHealth)
                     Meter(new Rect(point.x-(e.Kind==EnemyKind.Boss?38:18),point.y-7,
                         e.Kind==EnemyKind.Boss?76:36,4),e.Hp/e.MaxHp,
                         e.Kind==EnemyKind.Regenerator?StoryViolet:EnemyMarker);
-                if(fieldContract!=null && fieldContract.Kind==ContractKind.Hunt && HordeRules.IsElite(e.Kind))
+                if(huntTarget)
                     Fill(new Rect(point.x+18,point.y-17,5,5),ContractGreen);
                 if(e.Kind==EnemyKind.Bloater && e.Windup>0)
                 {

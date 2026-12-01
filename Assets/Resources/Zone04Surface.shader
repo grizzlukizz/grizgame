@@ -11,17 +11,19 @@ Shader "Zone04/Surface"
         Tags { "RenderType"="Opaque" }
         LOD 200
         CGPROGRAM
-        #pragma surface surf Standard fullforwardshadows addshadow
+        #pragma surface surf Standard addshadow noforwardadd nolightmap nodynlightmap novertexlights exclude_path:deferred
         #pragma target 3.0
 
         struct Input { float3 worldPos; };
-        fixed4 _Color;
+        UNITY_INSTANCING_BUFFER_START(PartColors)
+            UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+        UNITY_INSTANCING_BUFFER_END(PartColors)
         half _Glossiness;
         half _Metallic;
 
         void surf(Input info, inout SurfaceOutputStandard o)
         {
-            o.Albedo = _Color.rgb;
+            o.Albedo = UNITY_ACCESS_INSTANCED_PROP(PartColors, _Color).rgb;
             o.Smoothness = _Glossiness;
             o.Metallic = _Metallic;
             o.Alpha = 1;
