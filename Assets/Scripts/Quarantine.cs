@@ -81,6 +81,8 @@ namespace Zone04
         private QuarantineMap map;
         private ActorModel player;
         private readonly List<Enemy> enemies=new();
+        private readonly Stack<ActorModel>[] enemyModels=new Stack<ActorModel>[EnemyStats.Length];
+        private int idleEnemyModels;
         private readonly List<Projectile> shots=new();
         private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new()};
         private readonly List<Vector2> reinforcements=new();
@@ -174,7 +176,7 @@ namespace Zone04
             if(volume<=0) return;
             if(!audioClips.TryGetValue(name,out AudioClip clip))
             {
-                clip=Resources.Load<AudioClip>("Sounds/"+name);
+                clip=GameAudio.Load(name);
                 audioClips.Add(name,clip);
             }
             if(clip!=null) audioPlayer.PlayOneShot(clip,volume*gain);
@@ -218,6 +220,8 @@ namespace Zone04
             raidTimer=hurtFlash=fallTime=0;
             suppressShotUntilRelease=true;
             enemies.Clear(); shots.Clear(); supplies.Clear();
+            idleEnemyModels=0;
+            foreach(var pool in enemyModels) pool?.Clear();
             foreach(var pool in shotPools) pool.Clear();
             ClearFieldContract();
             wavePattern=WavePattern.Standard;
@@ -719,10 +723,10 @@ namespace Zone04
             return true;
         }
 
-        private bool InView(Vector2 at)
+        private bool InView(Vector2 at,float margin=.03f)
         {
             Vector3 point=view.WorldToViewportPoint(World(at));
-            return point.x>-.03f && point.x<1.03f && point.y>-.03f && point.y<1.03f;
+            return point.x>-margin && point.x<1+margin && point.y>-margin && point.y<1+margin;
         }
 
         private void OpenEvacuation()
@@ -772,8 +776,16 @@ namespace Zone04
                 Speed=stats.Speed*(.93f+.115f*difficulty),Radius=stats.Radius };
             e.MaxHp=e.Hp;
             e.Armor=e.Hp*(kind==EnemyKind.Armored?.45f:kind==EnemyKind.Warden?.95f:0);
-            e.Model=new ActorModel(arenaContents,kind.ToString(),variant,false);
+            Stack<ActorModel> pool=enemyModels[variant];
+            if(pool!=null && pool.TryPop(out ActorModel model))
+            {
+                idleEnemyModels--;
+                e.Model=model;
+                model.ResetPose();
+            }
+            else e.Model=new ActorModel(arenaContents,kind.ToString(),variant,false);
             e.Model.Root.position=World(point);
+            e.Model.Root.gameObject.SetActive(true);
             enemies.Add(e);
         }
 
@@ -879,7 +891,7 @@ namespace Zone04
                 MoveInEnemyGrid(e,previous);
                 e.Model.Root.position=World(e.Position);
                 e.Model.Animate(dt,Mathf.Clamp01((e.Position-previous).magnitude/(dt*moveSpeed+.001f)),
-                    Yaw(e.Direction),0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0);
+                    Yaw(e.Direction),0,e.Charge>0?.77f:0,e.Windup>0?-.31f:e.Swing,0,0,InView(e.Position,.16f));
                 if(state==ScreenState.Defeat) return;
             }
             foreach(Vector2 p in reinforcements)
@@ -889,9 +901,22 @@ namespace Zone04
             }
         }
 
+        private void ReleaseEnemyModel(Enemy enemy)
+        {
+            Stack<ActorModel> pool=enemyModels[(int)enemy.Kind]??=new Stack<ActorModel>();
+            enemy.Model.Root.gameObject.SetActive(false);
+            if(idleEnemyModels>=32 || pool.Count>=5)
+            {
+                Destroy(enemy.Model.Root.gameObject);
+                return;
+            }
+            pool.Push(enemy.Model);
+            idleEnemyModels++;
+        }
+
         private void Detonate(Enemy enemy)
         {
-            Destroy(enemy.Model.Root.gameObject);
+            ReleaseEnemyModel(enemy);
             if(!reducedFlashes)
             {
                 var blast=Models.Part(arenaContents,"Volatile cloud","bush",World(enemy.Position,.43f),
@@ -907,7 +932,7 @@ namespace Zone04
         private void Kill(Enemy e)
         {
             enemies.Remove(e);
-            Destroy(e.Model.Root.gameObject);
+            ReleaseEnemyModel(e);
             kills++;
             fieldContract?.RecordKill(e.Kind);
             bool boss=e.Kind==EnemyKind.Boss;

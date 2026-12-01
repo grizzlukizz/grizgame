@@ -8,7 +8,7 @@ namespace Zone04
         public const float Edge = 46;
         public readonly Transform Root;
         public readonly ArenaLayout Layout;
-        private readonly List<Rect> obstacles = new();
+        private readonly ObstacleIndex obstacles = new();
         private readonly List<Rect> phoneWalls = new();
         private static readonly Vector2[] AttackOffsets={
             new(1,0),new(.924f,.383f),new(.707f,.707f),new(.383f,.924f),
@@ -17,7 +17,7 @@ namespace Zone04
             new(0,-1),new(.383f,-.924f),new(.707f,-.707f),new(.924f,-.383f)
         };
         private QuarantineNavigation regularRoutes, heavyRoutes;
-        internal IReadOnlyList<Rect> CoverAreas => obstacles;
+        internal IReadOnlyList<Rect> CoverAreas => obstacles.Areas;
 
         public QuarantineMap(Transform parent, bool generated, int seed)
         {
@@ -311,9 +311,7 @@ namespace Zone04
         public bool Blocked(Vector2 point, float margin)
         {
             if (Mathf.Abs(point.x)>Edge-margin || Mathf.Abs(point.y)>Edge-margin) return true;
-            foreach (Rect r in obstacles)
-                if (Expand(r,margin).Contains(point)) return true;
-            return false;
+            return obstacles.Contains(point,margin);
         }
 
         public Vector2 Move(Vector2 start, Vector2 delta, float radius)
@@ -374,20 +372,20 @@ namespace Zone04
         {
             Rect? nearest=null;
             float first=1;
-            foreach (Rect r in obstacles)
+            foreach (Rect r in obstacles.Areas)
             {
-                float hit=Entry(Expand(r,radius),start,target);
+                float hit=Entry(ObstacleIndex.Expand(r,radius),start,target);
                 if(hit<first) { first=hit; nearest=r; }
             }
             if (!nearest.HasValue) return target;
-            Rect expanded=Expand(nearest.Value,radius+.18f);
+            Rect expanded=ObstacleIndex.Expand(nearest.Value,radius+.18f);
             Vector2[] corners = {
                 new(expanded.xMin,expanded.yMin),new(expanded.xMin,expanded.yMax),
                 new(expanded.xMax,expanded.yMin),new(expanded.xMax,expanded.yMax)
             };
             float best=float.PositiveInfinity;
             Vector2 next=target;
-            Rect rect=Expand(nearest.Value,radius);
+            Rect rect=ObstacleIndex.Expand(nearest.Value,radius);
             foreach (Vector2 a in corners)
             {
                 if ((start-a).sqrMagnitude<.008f || Entry(rect,start,a)<1) continue;
@@ -404,22 +402,10 @@ namespace Zone04
         public float FirstCover(Vector2 a,Vector2 b,float radius=0) =>
             Mathf.Min(1,FirstImpact(a,b,radius));
 
-        public float FirstImpact(Vector2 a,Vector2 b,float radius=0)
-        {
-            float best=float.PositiveInfinity;
-            foreach(Rect r in obstacles) best=Mathf.Min(best,Entry(Expand(r,radius),a,b));
-            return best;
-        }
+        public float FirstImpact(Vector2 a,Vector2 b,float radius=0) =>
+            obstacles.FirstImpact(a,b,radius);
 
-        private static Rect Expand(Rect r,float m)
-        {
-            return Rect.MinMaxRect(r.xMin-m,r.yMin-m,r.xMax+m,r.yMax+m);
-        }
-
-        private static float Entry(Rect r,Vector2 a,Vector2 b)
-        {
-            Vector2 d=b-a;
-            return CollisionMath.Box(a.x,a.y,d.x,d.y,r.xMin,r.yMin,r.xMax,r.yMax);
-        }
+        private static float Entry(Rect r,Vector2 a,Vector2 b) =>
+            ObstacleIndex.Trace(r,a,b-a);
     }
 }

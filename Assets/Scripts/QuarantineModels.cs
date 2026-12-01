@@ -77,7 +77,7 @@ namespace Zone04
     internal sealed class ActorModel
     {
         public readonly Transform Root;
-        private readonly Transform hips, torso, head, leftArm, rightArm, leftLeg, rightLeg;
+        private readonly Transform hips, torso, head, leftArm, rightArm, leftLeg, rightLeg, leftKnee, rightKnee;
         private Transform weapon;
         private Dictionary<int,Transform> weaponModels;
         private float cycle;
@@ -168,8 +168,8 @@ namespace Zone04
             }
             leftArm = Arm(-1, coat, dark, skin, accent);
             rightArm = Arm(1, coat, dark, skin, accent);
-            leftLeg = Leg(-1, dark, coat);
-            rightLeg = Leg(1, dark, coat);
+            leftLeg = Leg(-1, dark, coat,out leftKnee);
+            rightLeg = Leg(1, dark, coat,out rightKnee);
         }
 
         private Transform Arm(int side, string coat, string dark, string skin, string accent)
@@ -185,11 +185,11 @@ namespace Zone04
             return arm;
         }
 
-        private Transform Leg(int side, string dark, string coat)
+        private Transform Leg(int side, string dark, string coat,out Transform knee)
         {
             Transform leg = Models.Node(hips,"Hip",new Vector3(side*.15f,-.067f,0));
             Models.Part(leg,"Trousers","limb",new Vector3(0,-.21f,0),new Vector3(.244f,.45f,.26f),dark);
-            Transform knee = Models.Node(leg,"Knee",new Vector3(0,-.38f,0));
+            knee = Models.Node(leg,"Knee",new Vector3(0,-.38f,0));
             Models.Part(knee,"Greave","limb",new Vector3(0,-.14f,0),new Vector3(.18f,.36f,.18f),coat);
             Models.Block(knee,"Boot",new Vector3(0,-.32f,.062f),.22f,.18f,.36f,"253138");
             return leg;
@@ -271,10 +271,17 @@ namespace Zone04
             hips.localPosition=new Vector3(0,Mathf.SmoothStep(.86f,.31f,t),0);
         }
 
+        public void ResetPose()
+        {
+            cycle=0;
+            Animate(0,0,0,0,0,0,0,0);
+        }
+
         public void Animate(float dt, float move, float bodyYaw, float aimYaw,
-            float dash, float attack, float recoil, float reload)
+            float dash, float attack, float recoil, float reload,bool visible=true)
         {
             cycle += dt * (human ? 10.5f : 8f) * Mathf.Lerp(.4f,1.45f,move);
+            if(!visible) return;
             float swing = Mathf.Sin(cycle)*move;
             bool crawling=variant==9;
             Root.rotation = Quaternion.Euler(0,bodyYaw,0);
@@ -284,8 +291,8 @@ namespace Zone04
             head.localRotation = Quaternion.Euler((crawling?-30:0)-dash*20-attack*12,0,0);
             leftLeg.localRotation = Quaternion.Euler(swing*35 + dash*33,0,-3);
             rightLeg.localRotation = Quaternion.Euler(-swing*35-dash*38,0,3);
-            leftLeg.GetChild(1).localRotation = Quaternion.Euler(Mathf.Max(0,-swing)*29+dash*18,0,0);
-            rightLeg.GetChild(1).localRotation = Quaternion.Euler(Mathf.Max(0,swing)*29+dash*26,0,0);
+            leftKnee.localRotation = Quaternion.Euler(Mathf.Max(0,-swing)*29+dash*18,0,0);
+            rightKnee.localRotation = Quaternion.Euler(Mathf.Max(0,swing)*29+dash*26,0,0);
             float guard = human ? -61 : crawling ? -70 : -29;
             leftArm.localRotation = Quaternion.Euler(guard-swing*13-attack*49+reload*50,0,-13);
             rightArm.localRotation = Quaternion.Euler(guard+swing*13-attack*59+reload*29,0,13);
