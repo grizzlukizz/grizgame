@@ -20,7 +20,7 @@ namespace Zone04
         private void ReadWeaponSwitch()
         {
             int target=Input.GetKeyDown(KeyCode.Alpha1)?0:Input.GetKeyDown(KeyCode.Alpha2)?1:
-                Input.GetKeyDown(KeyCode.Q)?loadout.OtherSlot:-1;
+                ActionPressed(GameAction.SwitchWeapon)?loadout.OtherSlot:-1;
             if(!loadout.SwitchTo(target)) return;
             EquipActiveWeapon();
             Sound("pickup",.38f);
@@ -48,7 +48,7 @@ namespace Zone04
         {
             Panel(new Rect(x,y,304,129),Gold);
             GUI.Label(new Rect(x+12,y+6,166,22),$"Запас {ammo:000} / {MaxReserve}",small);
-            if(loadout.Count==2) GUI.Label(new Rect(x+217,y+6,76,22),"Q · Смена",small);
+            if(loadout.Count==2) GUI.Label(new Rect(x+187,y+6,108,22),ActionKey(GameAction.SwitchWeapon)+" · Смена",small);
             for(int slot=0;slot<WeaponLoadout.SlotCount;slot++)
             {
                 float rowY=y+31+32*slot;
@@ -72,8 +72,8 @@ namespace Zone04
             }
             bool reloading=reloadTimer>0;
             string statusText=reloading?"Перезарядка":Magazine==0 && ammo==0
-                ? loadout.RoundsAt(loadout.OtherSlot)>0?"Q · Сменить оружие":"Нужны патроны"
-                : "R · Перезарядка";
+                ? loadout.RoundsAt(loadout.OtherSlot)>0?ActionKey(GameAction.SwitchWeapon)+" · Сменить оружие":"Нужны патроны"
+                : ActionKey(GameAction.Reload)+" · Перезарядка";
             GUI.Label(new Rect(x+13,y+97,182,23),statusText,small);
             float progress=reloading?1-reloadTimer/ReloadDuration:(float)Magazine/MagazineCapacity;
             Meter(new Rect(x+200,y+107,89,5),progress,Magazine==0 && !reloading?LowAmmo:Gold);

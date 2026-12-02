@@ -164,13 +164,8 @@ namespace Zone04
             view.farClipPlane=125;
             view.gameObject.tag="MainCamera";
             view.transform.rotation=Quaternion.Euler(59,0,0);
-            var light=new GameObject("Sun").AddComponent<Light>();
-            light.type=LightType.Directional;
-            light.intensity=1.28f;
-            light.color=Models.Tint("FFF1D3");
-            light.shadows=LightShadows.Soft;
-            light.transform.rotation=Quaternion.Euler(47,-38,0);
-            RenderSettings.ambientLight=Models.Tint("A2ADB9");
+            sun=new GameObject("Sun").AddComponent<Light>();
+            sun.type=LightType.Directional;
             StartMatch(true);
             Spawn(EnemyKind.Walker,new Vector2(3,-1));
             Spawn(EnemyKind.Armored,new Vector2(7,1));
@@ -182,11 +177,7 @@ namespace Zone04
         private void Sound(string name,float gain=1)
         {
             if(volume<=0) return;
-            if(!audioClips.TryGetValue(name,out AudioClip clip))
-            {
-                clip=GameAudio.Load(name);
-                audioClips.Add(name,clip);
-            }
+            AudioClip clip=GetSound(name);
             if(clip!=null) audioPlayer.PlayOneShot(clip,volume*gain);
         }
 
@@ -224,6 +215,9 @@ namespace Zone04
             arenaContents=Models.Node(null,"Match",Vector3.zero);
             int seed=fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):freight?ArenaLayout.FreightSeed:0);
             map=new QuarantineMap(arenaContents,randomMap,seed,chapter,freight);
+            ApplyDistrictLight();
+            ClearMapBackground();
+            ClearCombatEffects();
             player=new ActorModel(arenaContents,"Scout",0,true);
             loadout=new WeaponLoadout(0,Weapons[0].Capacity);
             player.Equip(ActiveWeapon);
@@ -242,6 +236,7 @@ namespace Zone04
             projectilesFired=projectilesHit=contractsWon=0;
             hitMarkerUntil=damageIndicatorUntil=0;
             waypoint=null;
+            showJournal=false;
             wave=remaining=kills=0;
             maxHp=hp=100; ammo=104;
             ClearEnemyGrid();
@@ -283,10 +278,10 @@ namespace Zone04
                 else if(Input.GetKeyDown(KeyCode.Return)) StartStory(selectedChapter);
             }
             else if (state==ScreenState.Settings && Input.GetKeyDown(KeyCode.Escape))
-                state=settingsBack;
+                CloseSettings();
             else if (state==ScreenState.TacticalMap)
             {
-                if(Input.GetKeyDown(KeyCode.M) || Input.GetKeyDown(KeyCode.Escape)) CloseTacticalMap();
+                if(ActionPressed(GameAction.Map) || Input.GetKeyDown(KeyCode.Escape)) CloseTacticalMap();
             }
             else if (state==ScreenState.Pause && Input.GetKeyDown(KeyCode.Escape))
             {
@@ -305,7 +300,7 @@ namespace Zone04
                     suppressShotUntilRelease=true;
                     state=ScreenState.Pause;
                 }
-                else if(Input.GetKeyDown(KeyCode.M)) state=ScreenState.TacticalMap;
+                else if(ActionPressed(GameAction.Map)) state=ScreenState.TacticalMap;
                 else Tick(Mathf.Min(.05f,Time.deltaTime));
             }
 
@@ -314,6 +309,8 @@ namespace Zone04
                 fallTime+=Time.unscaledDeltaTime;
                 player.Collapse(bodyYaw,fallTime/.33f);
             }
+            if(state!=ScreenState.Playing) dashQueuedUntil=0;
+            UpdateAmbience();
             Cursor.visible=state!=ScreenState.Playing;
             view.orthographicSize=state==ScreenState.Title || state==ScreenState.Briefing ||
                 (state==ScreenState.Settings && settingsBack==ScreenState.Title) ? 11 : 14;
@@ -338,6 +335,13 @@ namespace Zone04
         private void FocusCamera(Vector2 p,bool immediate=false)
         {
             Vector3 target=World(p)+new Vector3(0,24,-14.4f);
+            if(!immediate && cameraLead)
+            {
+                Vector2 cursor=new(Input.mousePosition.x/Mathf.Max(1,Screen.width)-.5f,
+                    Input.mousePosition.y/Mathf.Max(1,Screen.height)-.5f);
+                cursor=Vector2.ClampMagnitude(cursor,.59f);
+                target+=World(cursor*4.4f);
+            }
             view.transform.position=immediate?target:
                 Vector3.Lerp(view.transform.position,target,1-Mathf.Exp(-14*Time.deltaTime));
         }
@@ -356,6 +360,7 @@ namespace Zone04
         {
             elapsed+=dt;
             hurtFlash=Mathf.Max(0,hurtFlash-dt);
+            UpdateCombatEffects(dt);
             if (!Input.GetMouseButton(0)) suppressShotUntilRelease=false;
             Vector2 key=new(
                 (Input.GetKey(KeyCode.D)||Input.GetKey(KeyCode.RightArrow)?1:0)-
@@ -363,9 +368,11 @@ namespace Zone04
                 (Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow)?1:0)-
                 (Input.GetKey(KeyCode.S)||Input.GetKey(KeyCode.DownArrow)?1:0));
             key=key.normalized;
-            if (Input.GetKeyDown(KeyCode.Space) && elapsed>=dashReady)
+            if(ActionPressed(GameAction.Dash)) dashQueuedUntil=elapsed+.15f;
+            if(dashQueuedUntil>elapsed && elapsed>=dashReady && dashTime<=0)
             {
-                if (key.sqrMagnitude==0) ReadAim();
+                dashQueuedUntil=0;
+                if(key.sqrMagnitude==0) ReadAim();
                 Dash(key.sqrMagnitude>0?key:aim);
             }
             float dashPose=0;
@@ -377,6 +384,11 @@ namespace Zone04
                 float t=1-dashTime/.22f;
                 position=dashStart+dashDirection*dashLength*(t*t*(3-2*t));
                 dashPose=Mathf.Sin(Mathf.PI*t);
+                if(elapsed>=trailReady && (position-previous).sqrMagnitude>.015f)
+                {
+                    ShowEffect(EffectKind.Dash,previous,dashDirection);
+                    trailReady=elapsed+.038f;
+                }
                 bodyYaw=Yaw(dashDirection);
                 aimYaw=bodyYaw;
             }
@@ -397,18 +409,18 @@ namespace Zone04
             recoil=Mathf.Max(0,recoil-dt*7);
             ReadWeaponSwitch();
             UpdateReload(dt);
-            if (Input.GetKeyDown(KeyCode.R)) Reload();
+            if (ActionPressed(GameAction.Reload)) Reload();
             if ((burstRemaining>0 || Input.GetMouseButton(0)) && !suppressShotUntilRelease && !dashing &&
                 reloadTimer<=0 && shotTimer<=0)
                 TryFire();
-            if (Input.GetKeyDown(KeyCode.E) && !InteractStory() && !UseStoryLog() && !UseFieldCache())
+            if (ActionPressed(GameAction.Use) && !InteractStory() && !UseStoryLog() && !UseFieldCache())
             {
                 Station station=NearbyStation();
                 if(NearPhone()) AnswerPhone();
                 else if(station!=null) Purchase(station);
                 else Collect();
             }
-            else if (Input.GetKeyDown(KeyCode.F)) Collect();
+            else if (ActionPressed(GameAction.Collect)) Collect();
             if(state!=ScreenState.Playing) return;
             float reloadPose=reloadTimer>0 ? Mathf.Sin(Mathf.PI*reloadTimer/ReloadDuration) : 0;
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
@@ -426,6 +438,7 @@ namespace Zone04
                 if(extraction.Complete)
                 {
                     state=ScreenState.Victory;
+                    if(RunRecords.RecordArena(CurrentArenaKey(),true,Mathf.CeilToInt(elapsed))) PlayerPrefs.Save();
                     SaveBest();
                     Sound("wave");
                     return;
@@ -444,6 +457,7 @@ namespace Zone04
             if (length<=.06f) return;
             dashStart=position; dashDirection=direction; dashLength=length-.025f;
             dashTime=.22f; dashReady=elapsed+dashCooldown;
+            dashGuardUntil=elapsed+.12f;
             burstRemaining=0;
             Sound("dash");
         }
@@ -483,6 +497,7 @@ namespace Zone04
             shotTimer=burstRemaining>0?.082f:w.Delay;
             int tier=economy.Tier(ActiveWeapon);
             recoil=1;
+            ShowEffect(EffectKind.Muzzle,position+aim*.84f,aim);
             projectilesFired+=w.Pellets;
             for (int i=0;i<w.Pellets;i++)
             {
@@ -608,6 +623,8 @@ namespace Zone04
                 }
                 if(stop<=1 || map.Blocked(end,0))
                 {
+                    if(stop<=1 && shot.Visual is not (ShotVisual.Flare or ShotVisual.Acid))
+                        CoverImpact(shot.Position+delta*stop,shot.Velocity);
                     if(shot.Visual==ShotVisual.Flare)
                     {
                         float contact=stop<=1?Mathf.Max(0,stop-.02f/Mathf.Max(.02f,delta.magnitude)):0;
@@ -708,6 +725,8 @@ namespace Zone04
             }
             else if(enemies.Count==0)
             {
+                if(extraction==null && rest==5-difficulty && RunRecords.RecordArena(CurrentArenaKey(),false,wave))
+                    PlayerPrefs.Save();
                 rest-=dt;
                 if(rest>0) return;
                 wave++;
@@ -915,12 +934,12 @@ namespace Zone04
                                 AddProjectile(e.Position,RotateDirection(e.Aim,SplitSpitAngle),13,14,15,ShotVisual.Acid);
                             }
                             else AddProjectile(e.Position,e.Aim,11.8f,13,14,ShotVisual.Acid);
-                            Sound("spit",.7f);
+                            SoundAt("spit",e.Position,.78f);
                         }
                         else if(canCall)
                         {
                             e.Called=true;
-                            Sound("call",.7f);
+                            SoundAt("call",e.Position,.78f);
                             Vector2 side=new(e.Aim.y,-e.Aim.x);
                             for(int sign=-1;sign<=1;sign+=2)
                             {
@@ -1006,7 +1025,7 @@ namespace Zone04
                 Models.VisualOnly(blast);
                 Destroy(blast.gameObject,.17f);
             }
-            Sound("volatile",.75f);
+            SoundAt("volatile",enemy.Position,.85f);
             if((enemy.Position-position).sqrMagnitude<=3.2f*3.2f && map.FirstCover(enemy.Position,position)>=1)
                 Hurt(32,enemy.Position);
         }
@@ -1029,7 +1048,7 @@ namespace Zone04
 
         private void Hurt(float amount,Vector2 source)
         {
-            if(hurtFlash>.10f) return;
+            if(hurtFlash>.10f || elapsed<dashGuardUntil) return;
             hurtFlash=.24f;
             damageDirection=(source-position).normalized;
             damageIndicatorUntil=elapsed+.65f;
@@ -1043,10 +1062,15 @@ namespace Zone04
 
         private void SaveBest()
         {
-            if(kills<=best) return;
-            best=kills;
-            PlayerPrefs.SetInt("Zone04.Best",best);
-            PlayerPrefs.Save();
+            bool changed=story==null && extraction==null && remaining==0 && enemies.Count==0 &&
+                RunRecords.RecordArena(CurrentArenaKey(),false,wave);
+            if(kills>best)
+            {
+                best=kills;
+                PlayerPrefs.SetInt("Zone04.Best",best);
+                changed=true;
+            }
+            if(changed) PlayerPrefs.Save();
         }
 
         private void Drop(Vector2 p,int rounds,float heal,int credits=0)
@@ -1359,7 +1383,7 @@ namespace Zone04
             if(GUI.Button(new Rect(x+32,y+582,214,41),"Настройки",button))
                 OpenSettings();
             if(GUI.Button(new Rect(x+258,y+582,214,41),"Выйти",button)) Application.Quit();
-            GUI.Label(new Rect(x+32,y+646,440,24),"WASD — движение    ЛКМ — огонь    E — покупка",small);
+            GUI.Label(new Rect(x+32,y+646,440,24),$"WASD — движение    ЛКМ — огонь    {ActionKey(GameAction.Use)} — покупка",small);
         }
 
         private void DrawBriefing(float w,float h)
@@ -1381,9 +1405,14 @@ namespace Zone04
                 GUI.enabled=enabled;
                 GUI.color=color;
             }
-            GUI.Label(new Rect(x+27,y+257,596,61),SignalMission.GetChapter(selectedChapter).Brief,storyRadio);
-            if(GUI.Button(new Rect(x+26,y+329,598,47),"Начать главу · Enter",button)) StartStory(selectedChapter);
-            if(GUI.Button(new Rect(x+26,y+393,598,35),"Назад · Esc",button)) state=ScreenState.Title;
+            SignalMission.Chapter chapter=SignalMission.GetChapter(selectedChapter);
+            GUI.Label(new Rect(x+27,y+246,596,61),chapter.Brief,storyRadio);
+            var record=RunRecords.ChapterBest(selectedChapter,difficulty);
+            if(record.Time>0)
+                GUI.Label(new Rect(x+27,y+309,596,28),
+                    $"Лучшее время {RunRecords.FormatTime(record.Time)} · Радиозаписи {record.Logs}/{chapter.Logs.Length}",small);
+            if(GUI.Button(new Rect(x+26,y+347,598,41),"Начать главу · Enter",button)) StartStory(selectedChapter);
+            if(GUI.Button(new Rect(x+26,y+401,598,33),"Назад · Esc",button)) state=ScreenState.Title;
         }
 
         private void DrawHud(float w,float h)
@@ -1438,7 +1467,7 @@ namespace Zone04
             Panel(new Rect(x,h-105,286,83),Mint);
             GUI.Label(new Rect(x+16,h-95,254,27),$"ОЧКИ  {economy.Points:N0}",text);
             Fill(new Rect(x+16,h-64,254,2),economy.Powered?Mint:Gold);
-            string dash=elapsed>=dashReady?"Пробел · Рывок готов":$"Рывок через {dashReady-elapsed:0.0} с";
+            string dash=elapsed>=dashReady?$"{ActionKey(GameAction.Dash)} · Рывок готов":$"Рывок через {dashReady-elapsed:0.0} с";
             GUI.Label(new Rect(x+16,h-58,248,23),dash,small);
 
             DrawLoadout(w-326,h-151);
@@ -1452,15 +1481,14 @@ namespace Zone04
             bool missionNearby=StoryInteractable();
             if(missionNearby || nearbyLog>=0 || fieldNearby || phoneNearby || station!=null || supply!=null)
             {
-                string hint=supply!=null && supply.Credits>0
-                    ? $"E   Забрать схрон · +{supply.Credits} очков" : "E   Подобрать припасы";
-                if(missionNearby)
-                    hint="E   "+story.Current.Task+(supply!=null?"     F  Припасы":"");
+                string use=ActionKey(GameAction.Use)+"   ";
+                string extra=supply!=null?"     "+ActionKey(GameAction.Collect)+"  Припасы":"";
+                string hint=use+(supply!=null && supply.Credits>0
+                    ? $"Забрать схрон · +{supply.Credits} очков" : "Подобрать припасы");
+                if(missionNearby) hint=use+story.Current.Task+extra;
                 else if(nearbyLog>=0 || fieldNearby)
-                    hint=(fieldNearby?(fieldContract.Kind==ContractKind.Patrol?"E   Отметить точку":"E   Забрать полевой груз"):"E   Прослушать радиозапись")+
-                        (supply!=null?"     F  Припасы":"");
-                else if(phoneNearby)
-                    hint=PhoneHint()+(supply!=null?"     F  Припасы":"");
+                    hint=use+(fieldNearby?(fieldContract.Kind==ContractKind.Patrol?"Отметить точку":"Забрать полевой груз"):"Прослушать радиозапись")+extra;
+                else if(phoneNearby) hint=PhoneHint()+extra;
                 else if(station!=null)
                 {
                     string unavailable=StationUnavailable(station);
@@ -1471,8 +1499,7 @@ namespace Zone04
                         ? loadout.Count==WeaponLoadout.SlotCount?$" · Замена слота {loadout.ActiveSlot+1}":" · Второе оружие"
                         : "";
                     string trait=station.Kind==StationKind.Weapon?WeaponTrait(station.Weapon):"";
-                    hint="E   "+StationTitle(station)+trait+"  ·  "+detail+(unavailable.Length==0?purchase:"");
-                    if(supply!=null) hint+="     F  Припасы";
+                    hint=use+StationTitle(station)+trait+"  ·  "+detail+(unavailable.Length==0?purchase:"")+extra;
                 }
                 var r=new Rect(w/2-335,h-194,670,34);
                 Panel(r,Gold);
@@ -1485,7 +1512,7 @@ namespace Zone04
         {
             var r=new Rect(w-175,22,153,171);
             Panel(r,Mint);
-            GUI.Label(new Rect(r.x+10,r.y+8,133,22),"КАРТА · M",small);
+            GUI.Label(new Rect(r.x+10,r.y+8,133,22),"КАРТА · "+ActionKey(GameAction.Map),small);
             DrawArenaMap(new Rect(r.x+10,r.y+36,133,125),false);
         }
 
@@ -1531,7 +1558,13 @@ namespace Zone04
             GUI.Label(new Rect(x+27,y+106,438,27),summary,small);
             string accuracy=projectilesFired==0?"—":((float)projectilesHit/projectilesFired).ToString("P0");
             string metrics="Точность · "+accuracy;
-            if(story==null) metrics+="   ·   Контракты · "+contractsWon;
+            if(story==null)
+            {
+                metrics+="   ·   Контракты · "+contractsWon;
+                int record=RunRecords.ArenaBest(CurrentArenaKey());
+                if(record>0) metrics+=extraction==null?$"   ·   Рекорд волн {record}":
+                    "   ·   Рекорд "+RunRecords.FormatTime(record);
+            }
             GUI.Label(new Rect(x+27,y+134,438,26),metrics,small);
             GUI.Label(new Rect(x+27,y+169,290,29),generated?
                 $"{map.Layout.Name} · {map.Layout.Seed}":map.Layout.Name,small);
@@ -1550,6 +1583,8 @@ namespace Zone04
             if(GUI.Button(new Rect(x+252,y+292,212,46),"Главное меню",button))
                 ReturnToTitle();
         }
+
+        private string CurrentArenaKey() => RunRecords.ArenaKey(generated,map.Layout.IsFreight,extraction!=null,difficulty);
 
         private void ReturnToTitle()
         {

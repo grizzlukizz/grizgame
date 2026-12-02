@@ -123,6 +123,8 @@ namespace Zone04
                     PlayerPrefs.Save();
                 }
                 state=ScreenState.Victory;
+                if(RunRecords.RecordChapter(story.ChapterIndex,difficulty,Mathf.CeilToInt(elapsed),storyLogsFound))
+                    PlayerPrefs.Save();
                 SaveBest();
                 Sound("wave");
                 return;
@@ -223,17 +225,21 @@ namespace Zone04
 
         private void DrawCampaignResult(float w,float h)
         {
-            float x=w/2-332,y=h/2-174;
+            float x=w/2-332,y=h/2-195;
             bool ending=story.ChapterIndex==SignalMission.ChapterCount-1;
-            Panel(new Rect(x,y,664,348),StoryViolet);
+            Panel(new Rect(x,y,664,390),StoryViolet);
             GUI.Label(new Rect(x+24,y+18,615,36),ending?"ЭПИЛОГ":$"ГЛАВА {story.ChapterIndex+1} ПРОЙДЕНА",text);
             GUI.Label(new Rect(x+24,y+53,617,85),ending?"Все на борту":story.Info.Title,headline);
-            GUI.Label(new Rect(x+28,y+153,606,74),story.Info.Debrief,storyRadio);
-            if(GUI.Button(new Rect(x+26,y+240,612,48),ending?"Главное меню · Enter":"Следующая глава · Enter",button))
+            GUI.Label(new Rect(x+28,y+149,606,73),story.Info.Debrief,storyRadio);
+            int seconds=Mathf.CeilToInt(elapsed);
+            var record=RunRecords.ChapterBest(story.ChapterIndex,difficulty);
+            GUI.Label(new Rect(x+28,y+225,606,28),
+                $"Время {RunRecords.FormatTime(seconds)} · Лучшее {RunRecords.FormatTime(record.Time)} · Радиозаписи {storyLogsFound}/{StoryLogCount}",small);
+            if(GUI.Button(new Rect(x+26,y+265,612,48),ending?"Главное меню · Enter":"Следующая глава · Enter",button))
                 ContinueCampaign();
-            if(GUI.Button(new Rect(x+26,y+300,298,33),"Повторить главу",button))
+            if(GUI.Button(new Rect(x+26,y+337,ending?612:298,33),"Повторить главу",button))
                 RetryMatch();
-            if(!ending && GUI.Button(new Rect(x+340,y+300,298,33),"Главное меню",button))
+            if(!ending && GUI.Button(new Rect(x+340,y+337,298,33),"Главное меню",button))
                 ReturnToTitle();
         }
 
@@ -242,11 +248,12 @@ namespace Zone04
             float x=w/2-207;
             Panel(new Rect(x,22,414,108),StoryViolet);
             string status=story.Complete?"Эвакуация завершена":story.Current.Task;
-            GUI.Label(new Rect(x+13,30,387,28),status,text);
+            GUI.Label(new Rect(x+13,30,320,28),status,text);
+            GUI.Label(new Rect(x+353,31,53,28),$"{Mathf.Min(story.Step+1,story.Count)}/{story.Count}",small);
             float distance=Vector2.Distance(position,StoryTarget);
             int seconds=Mathf.CeilToInt(story.Remaining);
             string hint=story.Complete?"Глава пройдена"
-                : story.Current.Seconds<=0?$"{distance:0} м до цели · E для действия"
+                : story.Current.Seconds<=0?$"{distance:0} м до цели · {ActionKey(GameAction.Use)} для действия"
                 : story.FinalDefense && seconds==0?"Уничтожь громилу и вернись в зону"
                 : (story.Current.Destination>=0?"Колонна ":"Удержание ")+$"{seconds/60:00}:{seconds%60:00}  ·  "+
                     (InsideStoryDefense()?"ты в зоне":"вернись в зону");

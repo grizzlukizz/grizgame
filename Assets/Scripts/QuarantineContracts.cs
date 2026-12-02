@@ -139,10 +139,10 @@ namespace Zone04
             Panel(bounds,ContractGreen);
             GUI.Label(new Rect(bounds.x+11,y+7,332,22),ContractTitle(),small);
             string task=fieldContract.Kind switch {
-                ContractKind.Cache=>$"{Vector2.Distance(position,fieldPoint):0} м до груза · E",
+                ContractKind.Cache=>$"{Vector2.Distance(position,fieldPoint):0} м до груза · {ActionKey(GameAction.Use)}",
                 ContractKind.Relay=>$"Зона связи · {fieldContract.Progress:0.0} / {FieldContract.RelaySeconds:0} с",
                 ContractKind.Hunt=>$"Элита · {fieldContract.Progress:0} / {FieldContract.EliteKills}",
-                ContractKind.Patrol=>$"Точка {fieldContract.Progress+1:0}/{FieldContract.PatrolStops} · {Vector2.Distance(position,fieldPoint):0} м · E",
+                ContractKind.Patrol=>$"Точка {fieldContract.Progress+1:0}/{FieldContract.PatrolStops} · {Vector2.Distance(position,fieldPoint):0} м · {ActionKey(GameAction.Use)}",
                 ContractKind.Containment=>$"Устранено в круге · {fieldContract.Progress:0} / {FieldContract.ContainmentKills}",
                 _=>$"Устранено · {fieldContract.Progress:0} / {FieldContract.SweepKills}"
             };

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Zone04
@@ -10,7 +11,51 @@ namespace Zone04
         private static readonly Color WaypointColor=Models.Tint("A4DDFF");
         private static readonly Color MedicalColor=Models.Tint("A4EDB6");
         private static readonly Color SupplyColor=Models.Tint("E8B7F8");
+        private const int MapPixels=512;
         private Vector2? waypoint;
+        private Texture2D mapBackground;
+        private bool showJournal;
+
+        private void ClearMapBackground()
+        {
+            if(mapBackground==null) return;
+            Destroy(mapBackground);
+            mapBackground=null;
+        }
+
+        private Texture2D MapBackgroundTexture()
+        {
+            if(mapBackground!=null) return mapBackground;
+            var pixels=new Color32[MapPixels*MapPixels];
+            Array.Fill(pixels,(Color32)MapBackground);
+            float edge=QuarantineMap.Edge,span=edge*2,road=map.Layout.RoadWidth;
+            foreach(float lane in map.Layout.Vertical)
+                PaintMapRect(pixels,new Rect(lane-road/2,-edge,road,span),MapRoad);
+            foreach(float lane in map.Layout.Horizontal)
+                PaintMapRect(pixels,new Rect(-edge,lane-road/2,span,road),MapRoad);
+            foreach(Rect cover in map.CoverAreas)
+                PaintMapRect(pixels,cover,MapCover);
+            mapBackground=new Texture2D(MapPixels,MapPixels,TextureFormat.RGBA32,false) {
+                name="Tactical map",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp,
+                hideFlags=HideFlags.HideAndDontSave
+            };
+            mapBackground.SetPixels32(pixels);
+            mapBackground.Apply(false,true);
+            return mapBackground;
+        }
+
+        private static void PaintMapRect(Color32[] pixels,Rect rect,Color32 color)
+        {
+            const float edge=QuarantineMap.Edge, scale=MapPixels/(edge*2);
+            int x=Mathf.Clamp(Mathf.FloorToInt((rect.xMin+edge)*scale),0,MapPixels);
+            int y=Mathf.Clamp(Mathf.FloorToInt((rect.yMin+edge)*scale),0,MapPixels);
+            int right=Mathf.Clamp(Mathf.CeilToInt((rect.xMax+edge)*scale),0,MapPixels);
+            int top=Mathf.Clamp(Mathf.CeilToInt((rect.yMax+edge)*scale),0,MapPixels);
+            for(int row=y;row<top;row++)
+                Array.Fill(pixels,color,row*MapPixels+x,right-x);
+        }
+
+        private void OnDestroy() => ClearMapBackground();
 
         private static Vector2 ToMapScreen(Rect area,Vector2 point)
         {
@@ -36,26 +81,8 @@ namespace Zone04
 
         private void DrawArenaMap(Rect area,bool expanded)
         {
-            Fill(area,MapBackground);
+            GUI.DrawTexture(area,MapBackgroundTexture());
             float scale=expanded?1.6f:1;
-            float diameter=2*QuarantineMap.Edge;
-            float roadX=map.Layout.RoadWidth*area.width/diameter;
-            float roadY=map.Layout.RoadWidth*area.height/diameter;
-            foreach(float line in map.Layout.Vertical)
-            {
-                float x=ToMapScreen(area,new Vector2(line,0)).x;
-                Fill(new Rect(x-roadX/2,area.y,roadX,area.height),MapRoad);
-            }
-            foreach(float line in map.Layout.Horizontal)
-            {
-                float y=ToMapScreen(area,new Vector2(0,line)).y;
-                Fill(new Rect(area.x,y-roadY/2,area.width,roadY),MapRoad);
-            }
-            foreach(Rect cover in map.CoverAreas)
-            {
-                Vector2 topLeft=ToMapScreen(area,new Vector2(cover.xMin,cover.yMax));
-                Fill(new Rect(topLeft.x,topLeft.y,cover.width*area.width/diameter,cover.height*area.height/diameter),MapCover);
-            }
 
             foreach(Station station in stations)
             {
@@ -100,6 +127,13 @@ namespace Zone04
             GUI.Label(new Rect(x+22,y+13,675,36),"Карта района",text);
             var area=new Rect(x+22,y+57,517,517);
 
+            if(story!=null && showJournal)
+            {
+                DrawStoryJournal(area);
+                if(GUI.Button(new Rect(x+554,y+478,161,39),"Карта района",button)) showJournal=false;
+                if(GUI.Button(new Rect(x+554,y+524,161,44),"Назад · "+ActionKey(GameAction.Map),button)) CloseTacticalMap();
+                return;
+            }
             Event current=Event.current;
             if(current.type==EventType.MouseDown)
             {
@@ -129,8 +163,27 @@ namespace Zone04
             GUI.Label(new Rect(legendX,y+363,155,24),"ПКМ · убрать",small);
             if(waypoint.HasValue)
                 GUI.Label(new Rect(legendX,y+398,158,26),$"До метки {Vector2.Distance(position,waypoint.Value):0} м",small);
-            if(GUI.Button(new Rect(legendX,y+524,161,44),"Назад · M",button))
+            if(story!=null && GUI.Button(new Rect(legendX,y+478,161,39),"Радиожурнал",button)) showJournal=true;
+            if(GUI.Button(new Rect(legendX,y+524,161,44),"Назад · "+ActionKey(GameAction.Map),button))
                 CloseTacticalMap();
+        }
+
+        private void DrawStoryJournal(Rect area)
+        {
+            Fill(area,MapBackground);
+            GUI.Label(new Rect(area.x+14,area.y+8,488,28),$"Радиожурнал · {storyLogsFound}/{StoryLogCount}",text);
+            GUI.Label(new Rect(area.x+14,area.y+43,488,24),story.Current.Task,small);
+            GUI.Label(new Rect(area.x+14,area.y+70,488,49),story.Current.Radio,storyRadio);
+            if(storyLogsFound==0)
+                GUI.Label(new Rect(area.x+14,area.y+124,488,32),"Найденные радиозаписи появятся здесь.",small);
+            float y=area.y+125;
+            for(int i=0;i<StoryLogCount;i++)
+            {
+                if(storyLogModels[i]!=null) continue;
+                Fill(new Rect(area.x+12,y,492,1),StoryViolet);
+                GUI.Label(new Rect(area.x+14,y+9,488,55),story.Info.Logs[i].Message,storyRadio);
+                y+=69;
+            }
         }
 
         private void MapLegend(float x,float y,Color color,string line)

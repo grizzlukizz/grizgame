@@ -11,13 +11,15 @@ namespace Zone04
         private const float FlareRadius=2.25f;
         private static readonly Color HealWarning=Models.Tint("9BEFD3");
 
+        private static bool IsWoundedAlly(Enemy ally) =>
+            ally.Kind is not (EnemyKind.Medic or EnemyKind.Boss) && ally.Hp>0 && ally.Hp<ally.MaxHp*.88f;
+
         private bool HealPack(Enemy medic,bool apply)
         {
             int healed=0;
             foreach(Enemy ally in enemies)
             {
-                if(ally.Kind is EnemyKind.Medic or EnemyKind.Boss || ally.Hp<=0 || ally.Hp>=ally.MaxHp*.88f
-                    || (ally.Position-medic.Position).sqrMagnitude>HealRadius*HealRadius
+                if(!IsWoundedAlly(ally) || (ally.Position-medic.Position).sqrMagnitude>HealRadius*HealRadius
                     || map.FirstCover(medic.Position,ally.Position)<1) continue;
                 if(!apply) return true;
                 ally.Hp=Mathf.Min(ally.MaxHp,ally.Hp+ally.MaxHp*.24f);
@@ -26,7 +28,7 @@ namespace Zone04
             if(healed>0)
             {
                 ShowBurst(medic.Position,HealRadius,"8BCBB8");
-                Sound("pickup",.46f);
+                SoundAt("pickup",medic.Position,.50f);
             }
             return healed>0;
         }
@@ -34,7 +36,7 @@ namespace Zone04
         private void Shockwave(Enemy enemy,float distance)
         {
             ShowBurst(enemy.Position,ShockRadius,"D39566");
-            Sound("volatile",.65f);
+            SoundAt("volatile",enemy.Position,.77f);
             if(distance<=ShockRadius && map.FirstCover(enemy.Position,position)>=1)
                 Hurt(23,enemy.Position);
         }
@@ -42,7 +44,7 @@ namespace Zone04
         private void FlareImpact(Projectile shot,Vector2 point,Enemy directHit=null)
         {
             ShowBurst(point,FlareRadius,"F5A06D");
-            Sound("volatile",.46f);
+            SoundAt("volatile",point,.60f);
             for(int i=enemies.Count-1;i>=0;i--)
             {
                 Enemy enemy=enemies[i];

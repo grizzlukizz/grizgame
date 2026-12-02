@@ -42,6 +42,15 @@ namespace Zone04
                 }
                 if(enemy.HasReposition) return enemy.Reposition;
             }
+            else if(enemy.Kind==EnemyKind.Medic && gap>2.8f && gap<13)
+            {
+                if(elapsed>=enemy.RepositionUntil)
+                {
+                    enemy.RepositionUntil=elapsed+.36f;
+                    enemy.HasReposition=FindPatientApproach(enemy,out enemy.Reposition);
+                }
+                if(enemy.HasReposition) return enemy.Reposition;
+            }
             else enemy.HasReposition=false;
 
             if(clear==true && CanFlank(enemy.Kind,gap))
@@ -52,6 +61,23 @@ namespace Zone04
                 if(CanStepTo(enemy,approach)) return approach;
             }
             return map.Guide(enemy.Position,position,enemy.Radius,reach*.92f,clear);
+        }
+
+        private bool FindPatientApproach(Enemy medic,out Vector2 point)
+        {
+            float best=81;
+            point=default;
+            foreach(Enemy ally in enemies)
+            {
+                if(!IsWoundedAlly(ally)) continue;
+                float distance=(medic.Position-ally.Position).sqrMagnitude;
+                if(distance<=HealRadius*HealRadius || distance>=best) continue;
+                Vector2 behind=ally.Position+(ally.Position-position).normalized*1.6f;
+                if((behind-position).sqrMagnitude<9 || !CanStepTo(medic,behind)) continue;
+                best=distance;
+                point=behind;
+            }
+            return best<81;
         }
 
         private bool FindFireLane(Enemy enemy,Vector2 forward,bool retreat,out Vector2 point)
