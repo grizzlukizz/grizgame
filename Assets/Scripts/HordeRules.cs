@@ -4,10 +4,10 @@ namespace Zone04
 {
     internal enum EnemyKind {
         Walker, Runner, Armored, Spitter, Caller, Boss, Charger, Bloater, Regenerator,
-        Crawler, Warden, SplitSpitter, Berserker
+        Crawler, Warden, SplitSpitter, Berserker, Medic, Breaker
     }
 
-    internal enum WavePattern { Standard, Swarm, Armor, Acid, Volatile, Regrowth, Guard, Frenzy }
+    internal enum WavePattern { Standard, Swarm, Armor, Acid, Volatile, Regrowth, Guard, Frenzy, Support, Quake }
 
     internal static class HordeRules
     {
@@ -23,7 +23,7 @@ namespace Zone04
         public static WavePattern Pattern(int seed,int wave)
         {
             if(wave<3 || wave%5==0) return WavePattern.Standard;
-            int options=wave>=10?8:wave>=8?7:wave>=6?5:wave>=4?4:2;
+            int options=wave>=12?10:wave==11?9:wave>=10?8:wave>=8?7:wave>=6?5:wave>=4?4:2;
             return (WavePattern)Variant(seed,wave,options);
         }
 
@@ -39,7 +39,8 @@ namespace Zone04
 
         public static bool IsElite(EnemyKind kind) =>
             kind==EnemyKind.Armored || kind==EnemyKind.Warden || kind==EnemyKind.Boss ||
-            kind==EnemyKind.Regenerator || kind==EnemyKind.Berserker || kind==EnemyKind.Charger;
+            kind==EnemyKind.Regenerator || kind==EnemyKind.Berserker || kind==EnemyKind.Charger ||
+            kind==EnemyKind.Medic || kind==EnemyKind.Breaker;
 
         public static EnemyKind Select(int wave,int pending,WavePattern pattern,float roll)
         {
@@ -55,8 +56,12 @@ namespace Zone04
                     case WavePattern.Regrowth: return EnemyKind.Regenerator;
                     case WavePattern.Guard: return EnemyKind.Warden;
                     case WavePattern.Frenzy: return EnemyKind.Berserker;
+                    case WavePattern.Support: return roll<.13f?EnemyKind.Medic:EnemyKind.Runner;
+                    case WavePattern.Quake: return roll<.25f?EnemyKind.Breaker:EnemyKind.Armored;
                 }
             }
+            if(wave>=5 && roll>=.84f && roll<.90f) return EnemyKind.Medic;
+            if(wave>=4 && roll>=.90f && roll<.97f) return EnemyKind.Breaker;
             if(wave>=10 && roll<.05f) return EnemyKind.Berserker;
             if(wave>=8 && roll<.10f) return EnemyKind.Warden;
             if(wave>=8 && roll<.16f) return EnemyKind.Regenerator;

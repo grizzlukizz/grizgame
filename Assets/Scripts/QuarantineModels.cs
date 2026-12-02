@@ -98,7 +98,7 @@ namespace Zone04
     {
         public readonly Transform Root;
         private readonly Transform hips, torso, head, leftArm, rightArm, leftLeg, rightLeg, leftKnee, rightKnee;
-        private Transform weapon;
+        private Transform weapon, areaWarning;
         private Dictionary<int,Transform> weaponModels;
         private float cycle;
         private readonly bool human;
@@ -107,12 +107,12 @@ namespace Zone04
         private readonly Transform mutation;
         private static readonly string[] Coats={
             "466845","AB584B","596A79","848C44","855C99","7F3F48","C48544","875545","58468A",
-            "4B665B","465866","577440","984B4F"
+            "4B665B","465866","577440","984B4F","639887","8A574B"
         };
-        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f,.52f,.59f,.89f,1.23f,.99f,1.12f};
+        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f,.52f,.59f,.89f,1.23f,.99f,1.12f,.78f,.53f,1.10f};
         private static readonly string[] WeaponFinishes={
             "5C8890","BD7B4B","7D9B9D","7F9C5D","9A8A55","6675AA","749B83","B06C5D","8573A3","4B9EB5",
-            "8F909C","597A72","A17650","AF8B62","798BAA","82BEC8"
+            "8F909C","597A72","A17650","AF8B62","798BAA","82BEC8","D29D57","D07552","8497AA"
         };
 
         public ActorModel(Transform parent, string name, int variant, bool player)
@@ -120,12 +120,12 @@ namespace Zone04
             human = player;
             this.variant=variant;
             baseScale=variant switch {
-                5=>1.45f, 10=>1.30f, 12=>1.14f, 2 or 6 or 7=>1.17f, 1=>.89f, 9=>.86f, _=>1
+                5=>1.45f, 10=>1.30f, 12=>1.14f, 14=>1.27f, 2 or 6 or 7=>1.17f, 1=>.89f, 9=>.86f, _=>1
             };
             string coat = player ? "327583" : Coats[variant];
             string accent = player ? "76E2DF" : variant switch {
                 3=>"BDEA6B",4=>"FF9ADD",6=>"FFD783",7=>"FFA866",8=>"C9A8FE",
-                9=>"AACBB4",10=>"86B6D9",11=>"D1F079",12=>"F68576",_=>"A7C486"
+                9=>"AACBB4",10=>"86B6D9",11=>"D1F079",12=>"F68576",13=>"A2EBC9",14=>"F6B46F",_=>"A7C486"
             };
             string dark = player ? "253D48" : variant == 2 ? "404E5C" : "43413B";
             string skin = player ? "B78D68" : variant == 4 ? "C896BB" : "A4B67A";
@@ -136,7 +136,8 @@ namespace Zone04
             Models.Part(hips,"Belt","torso",Vector3.zero,new Vector3(.53f,.27f,.35f),dark);
             torso = Models.Node(hips,"Spine",new Vector3(0,.07f,0));
             Models.Part(torso,"Jacket","torso",new Vector3(0,.35f,0),new Vector3(.66f,.66f,.38f),coat);
-            Models.Block(torso,"Chest straps",new Vector3(0,.39f,.194f),.49f,.29f,.075f,dark);
+            Models.Part(torso,player?"Carrier vest":"Torn vest","cowl",new Vector3(0,.395f,.154f),
+                new Vector3(.545f,.39f,.16f),dark);
             Models.Block(torso,"Chest patch",new Vector3(-.15f,.45f,.24f),.12f,.085f,.025f,accent);
             string gear=player?"A4B8AC":variant switch {
                 2 or 5 or 6 or 10=>"687F88",3 or 4 or 7 or 8 or 11=>accent,_=>"5D654D"
@@ -150,6 +151,8 @@ namespace Zone04
                 Models.Block(torso,"Pack marking",new Vector3(0,.44f,-.375f),.25f,.08f,.025f,accent);
                 if(player)
                 {
+                    Models.Part(torso,"Backpack shell","cowl",new Vector3(0,.342f,-.362f),
+                        new Vector3(.413f,.44f,.14f),"396377");
                     Models.Block(torso,"Utility radio",new Vector3(-.25f,.42f,-.21f),.17f,.27f,.16f,"6D8690");
                     Models.Block(torso,"Radio aerial",new Vector3(-.26f,.64f,-.24f),.038f,.28f,.038f,dark);
                 }
@@ -206,10 +209,44 @@ namespace Zone04
                     Models.Part(torso,"Mutation","helmet",new Vector3(side*.32f,.52f,-.085f),
                         new Vector3(.28f,.33f,.34f),accent);
             }
+            if(variant==13) BuildMedicGear(torso,head,accent);
+            if(variant==14) BuildBreakerGear(torso,head,accent);
             leftArm = Arm(-1, coat, dark, skin, accent);
             rightArm = Arm(1, coat, dark, skin, accent);
             leftLeg = Leg(-1, dark, coat,out leftKnee);
             rightLeg = Leg(1, dark, coat,out rightKnee);
+        }
+
+        private static void BuildMedicGear(Transform torso,Transform head,string accent)
+        {
+            Models.Part(torso,"Medical pack","cowl",new Vector3(0,.41f,-.31f),
+                new Vector3(.52f,.59f,.27f),"4D716C");
+            for(int side=-1;side<=1;side+=2)
+            {
+                Models.Part(torso,"Culture vial","barrel",new Vector3(side*.184f,.63f,-.405f),
+                    new Vector3(.165f,.37f,.16f),accent);
+                Models.Part(torso,"Vial clip","barrel",new Vector3(side*.184f,.73f,-.405f),
+                    new Vector3(.177f,.075f,.171f),"344B50");
+            }
+            Models.Part(head,"Respirator","cowl",new Vector3(0,.08f,.167f),
+                new Vector3(.23f,.15f,.14f),"5D827A");
+            Models.VisualOnly(Models.Block(torso,"Medical stripe",new Vector3(0,.414f,-.456f),.31f,.10f,.025f,accent));
+        }
+
+        private static void BuildBreakerGear(Transform torso,Transform head,string accent)
+        {
+            Models.Part(torso,"Reinforced collar","cowl",new Vector3(0,.55f,-.02f),
+                new Vector3(.63f,.17f,.51f),"565662");
+            for(int side=-1;side<=1;side+=2)
+            {
+                Transform brace=Models.Part(torso,"Impact brace","plate",new Vector3(side*.26f,.49f,-.225f),
+                    new Vector3(.25f,.40f,.13f),"8A6F63");
+                brace.localRotation=Quaternion.Euler(0,side*16,-side*17);
+                Models.VisualOnly(Models.Block(torso,"Brace marking",new Vector3(side*.265f,.59f,-.296f),
+                    .16f,.08f,.05f,accent));
+            }
+            Models.Part(head,"Caged helmet","helmet",new Vector3(0,.26f,-.025f),
+                new Vector3(.44f,.26f,.41f),"514A51");
         }
 
         private Transform Arm(int side, string coat, string dark, string skin, string accent)
@@ -221,7 +258,11 @@ namespace Zone04
             shoulder.localRotation=Quaternion.Euler(90,0,-side*18);
             Transform elbow = Models.Node(arm,"Elbow",new Vector3(0,-.36f,0));
             elbow.localRotation = Quaternion.Euler(human ? -32 : -12,0,0);
-            Models.Part(elbow,"Forearm","limb",new Vector3(0,-.14f,0),new Vector3(.16f,.29f,.19f),dark);
+            bool guarded=human || variant==14;
+            Models.Part(elbow,"Forearm",guarded?"cowl":"limb",new Vector3(0,-.14f,0),
+                guarded?new Vector3(.201f,.31f,.236f):new Vector3(.16f,.29f,.19f),dark);
+            if(guarded)
+                Models.VisualOnly(Models.Block(elbow,"Wrist marking",new Vector3(0,-.19f,.104f),.115f,.047f,.035f,accent));
             Models.Part(elbow,"Hand","head",new Vector3(0,-.305f,.02f),new Vector3(.15f,.18f,.16f),skin);
             return arm;
         }
@@ -252,7 +293,12 @@ namespace Zone04
         public static void BuildWeapon(Transform weapon,int index)
         {
             float length=WeaponLengths[index];
-            Models.Block(weapon,"Receiver",Vector3.zero,.15f,.17f,length*.61f,WeaponFinishes[index]);
+            if(index>=16)
+            {
+                BuildSpecialWeapon(weapon,index,length);
+                return;
+            }
+            Models.Part(weapon,"Receiver","cowl",Vector3.zero,new Vector3(.16f,.18f,length*.61f),WeaponFinishes[index]);
             Models.VisualOnly(Models.Block(weapon,"Action inset",new Vector3(.076f,.025f,-length*.07f),
                 .033f,.058f,length*.21f,"243A45"));
             Models.VisualOnly(Models.Block(weapon,"Front sight",new Vector3(0,.082f,length*.49f),
@@ -267,7 +313,8 @@ namespace Zone04
             }
             else
             {
-                Models.Block(weapon,"Stock",new Vector3(0,-.026f,-length*.41f),.15f,.20f,length*.25f,"273A44");
+                Models.Part(weapon,"Stock","grip",new Vector3(0,-.026f,-length*.41f),
+                    new Vector3(.15f,.20f,length*.25f),"273A44");
                 Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,index==11?.27f:.18f,.17f,"353942");
             }
             Transform muzzle = Models.Part(weapon,"Barrel","barrel", new Vector3(0,.023f,length*.41f),
@@ -318,6 +365,39 @@ namespace Zone04
             }
         }
 
+        private static void BuildSpecialWeapon(Transform weapon,int index,float length)
+        {
+            string finish=WeaponFinishes[index];
+            Models.Part(weapon,"Action housing","cowl",new Vector3(0,0,.03f),
+                new Vector3(index==17?.20f:.26f,.22f,length*.71f),finish);
+            Transform barrel=Models.Part(weapon,"Muzzle","barrel",new Vector3(0,.024f,length*.40f),
+                new Vector3(index==17?.164f:.106f,length*.38f,index==17?.164f:.106f),"405267");
+            barrel.localRotation=Quaternion.Euler(90,0,0);
+            Transform grip=Models.Part(weapon,"Grip","grip",new Vector3(0,-.16f,-length*.17f),
+                new Vector3(.128f,.25f,.163f),"303E50");
+            grip.localRotation=Quaternion.Euler(18,0,0);
+            if(index==16)
+            {
+                Models.Block(weapon,"Rivet feed",new Vector3(.11f,-.046f,.06f),.13f,.19f,.35f,"68584B");
+                Models.Block(weapon,"Battery",new Vector3(0,-.25f,-.13f),.18f,.12f,.21f,"D6AA54");
+                Models.VisualOnly(Models.Block(weapon,"Feed marking",new Vector3(.16f,-.032f,.13f),.045f,.095f,.143f,"F8DD8F"));
+            }
+            else if(index==17)
+            {
+                Models.Part(weapon,"Break action hinge","grip",new Vector3(0,-.017f,.082f),
+                    new Vector3(.25f,.14f,.145f),"BC9A90");
+                Models.Block(weapon,"Rear sight",new Vector3(0,.113f,-.067f),.15f,.068f,.085f,"523F47");
+            }
+            else
+            {
+                Models.Part(weapon,"Stock","grip",new Vector3(0,-.028f,-.444f),new Vector3(.18f,.225f,.30f),"3F485B");
+                Transform drum=Models.Part(weapon,"Feed drum","barrel",new Vector3(0,-.20f,.061f),
+                    new Vector3(.275f,.195f,.275f),"606C7E");
+                drum.localRotation=Quaternion.Euler(0,0,90);
+                Models.Block(weapon,"Heat shield",new Vector3(0,.095f,.34f),.194f,.112f,.34f,"9CB0B9");
+            }
+        }
+
         public void Collapse(float yaw,float fraction)
         {
             float t=Mathf.Clamp01(fraction);
@@ -325,8 +405,27 @@ namespace Zone04
             hips.localPosition=new Vector3(0,Mathf.SmoothStep(.86f,.31f,t),0);
         }
 
+        public void ShowAreaWarning(float radius,string color)
+        {
+            if(areaWarning==null)
+            {
+                float diameter=radius*2/baseScale;
+                areaWarning=Models.Part(Root,"Area warning","tire",new Vector3(0,.053f/baseScale,0),
+                    new Vector3(diameter,diameter,.045f),color);
+                areaWarning.localRotation=Quaternion.Euler(90,0,0);
+                Models.VisualOnly(areaWarning);
+            }
+            areaWarning.gameObject.SetActive(true);
+        }
+
+        public void HideAreaWarning()
+        {
+            if(areaWarning!=null) areaWarning.gameObject.SetActive(false);
+        }
+
         public void ResetPose()
         {
+            HideAreaWarning();
             cycle=0;
             Animate(0,0,0,0,0,0,0,0);
         }

@@ -15,11 +15,15 @@ namespace Zone04
         {
             if(wave<2 || wave%2!=0 || fieldContract!=null) return;
 
-            int options=wave>=6?5:3;
+            int options=wave>=8?6:wave>=6?5:3;
             ContractKind kind=(ContractKind)HordeRules.Variant(map.Layout.Seed,wave,options);
             if(FieldContract.HasLocation(kind))
             {
-                float clearance=kind==ContractKind.Relay?FieldContract.RelayRadius+.1f:1.35f;
+                float clearance=kind switch {
+                    ContractKind.Relay=>FieldContract.RelayRadius+.1f,
+                    ContractKind.Containment=>FieldContract.ContainmentRadius+.1f,
+                    _=>1.35f
+                };
                 if(!FindContractPoint(position,clearance,out fieldPoint))
                     kind=ContractKind.Sweep;
                 else if(kind==ContractKind.Patrol && !FindContractPoint(fieldPoint,clearance,out secondFieldPoint))
@@ -35,6 +39,8 @@ namespace Zone04
                 Models.VisualOnly(Models.Block(fieldMarker,"Signal",new Vector3(0,.69f,0),.49f,.10f,.44f,"94EBAA"));
                 if(kind==ContractKind.Relay)
                     BuildGroundRing(fieldMarker,FieldContract.RelayRadius,20,"94EBAA","477D69");
+                else if(kind==ContractKind.Containment)
+                    BuildGroundRing(fieldMarker,FieldContract.ContainmentRadius,24,"BEE488","6C9F61");
             }
             Sound("phone",.3f);
         }
@@ -93,7 +99,8 @@ namespace Zone04
             if(fieldContract.Complete)
             {
                 int points=fieldContract.Kind switch {
-                    ContractKind.Hunt=>560, ContractKind.Patrol=>500, ContractKind.Sweep=>420, _=>360
+                    ContractKind.Hunt=>560, ContractKind.Patrol=>500, ContractKind.Sweep=>420,
+                    ContractKind.Containment=>590, _=>360
                 };
                 economy.Credit(points);
                 contractsWon++;
@@ -121,6 +128,7 @@ namespace Zone04
             ContractKind.Relay=>"Полевой контракт · Удержать связь",
             ContractKind.Hunt=>"Полевой контракт · Охота на элиту",
             ContractKind.Patrol=>"Полевой контракт · Обход сектора",
+            ContractKind.Containment=>"Полевой контракт · Карантинный круг",
             _=>"Полевой контракт · Зачистка"
         };
 
@@ -135,6 +143,7 @@ namespace Zone04
                 ContractKind.Relay=>$"Зона связи · {fieldContract.Progress:0.0} / {FieldContract.RelaySeconds:0} с",
                 ContractKind.Hunt=>$"Элита · {fieldContract.Progress:0} / {FieldContract.EliteKills}",
                 ContractKind.Patrol=>$"Точка {fieldContract.Progress+1:0}/{FieldContract.PatrolStops} · {Vector2.Distance(position,fieldPoint):0} м · E",
+                ContractKind.Containment=>$"Устранено в круге · {fieldContract.Progress:0} / {FieldContract.ContainmentKills}",
                 _=>$"Устранено · {fieldContract.Progress:0} / {FieldContract.SweepKills}"
             };
             GUI.Label(new Rect(bounds.x+11,y+28,332,22),$"{task}   ·   {Mathf.CeilToInt(fieldContract.Remaining)} с",small);

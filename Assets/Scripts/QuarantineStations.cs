@@ -18,7 +18,8 @@ namespace Zone04
 
         private const int MaxReserve=300;
         private const int OriginalRackCount=9;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260};
+        private const int OuterRackCount=6;
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260,1320,1160,1740};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -46,10 +47,17 @@ namespace Zone04
                 Vector2 at=new(Mathf.Sin(theta)*7.5f,Mathf.Cos(theta)*7.5f);
                 AddStation(ring[i],at,ring[i]==StationKind.Weapon?stock[index++]:-1);
             }
-            int[] additional=ArenaLayout.StockOrder(Weapons.Length-OriginalRackCount-1,map.Layout.Seed ^ 0x714A);
-            for(int i=0;i<additional.Length;i++)
-                if(map.TryFindExpansionRack(i,additional.Length,phase,out Vector2 at))
-                    AddStation(StationKind.Weapon,at,OriginalRackCount+additional[i],compact:true);
+            AddExpansionRacks(OriginalRackCount,OuterRackCount,phase,map.Layout.Seed ^ 0x714A);
+            int lastRack=OriginalRackCount+OuterRackCount;
+            AddExpansionRacks(lastRack,Weapons.Length-lastRack-1,phase+.48f,map.Layout.Seed ^ 0x40017);
+        }
+
+        private void AddExpansionRacks(int first,int count,float phase,int seed)
+        {
+            int[] stock=ArenaLayout.StockOrder(count,seed);
+            for(int i=0;i<stock.Length;i++)
+                if(map.TryFindExpansionRack(i,stock.Length,phase,out Vector2 at))
+                    AddStation(StationKind.Weapon,at,first+stock[i],compact:true);
         }
 
         private void AddStation(StationKind kind,Vector2 at,int stock=-1,bool compact=false)
@@ -132,6 +140,11 @@ namespace Zone04
             StationKind.Mobility=>"Комплект подвижности",
             StationKind.Calibration=>"Доработка оружия",
             _=>"Случайное оружие"
+        };
+
+        private static string WeaponTrait(int index) => Weapons[index].Visual switch {
+            ShotVisual.Rivet=>" · Износ брони", ShotVisual.Flare=>" · Взрыв по площади",
+            ShotVisual.Pulse=>" · Пробитие цели", ShotVisual.Frost=>" · Замедление", _=>""
         };
 
         private int StationPrice(Station station) => station.Kind switch {

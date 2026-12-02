@@ -2,7 +2,7 @@ using System;
 
 namespace Zone04
 {
-    internal enum ContractKind { Cache, Relay, Sweep, Hunt, Patrol }
+    internal enum ContractKind { Cache, Relay, Sweep, Hunt, Patrol, Containment }
 
     internal sealed class FieldContract
     {
@@ -12,6 +12,8 @@ namespace Zone04
         public const int SweepKills=7;
         public const int EliteKills=3;
         public const int PatrolStops=2;
+        public const float ContainmentRadius=4.2f;
+        public const int ContainmentKills=5;
 
         public ContractKind Kind { get; }
         public float Remaining { get; private set; }
@@ -21,18 +23,19 @@ namespace Zone04
             ContractKind.Sweep=>SweepKills,
             ContractKind.Hunt=>EliteKills,
             ContractKind.Patrol=>PatrolStops,
+            ContractKind.Containment=>ContainmentKills,
             _=>1
         };
         public bool Complete => Progress>=Goal;
         public bool Active => Remaining>0 && !Complete;
         public bool RequiresUse => Kind==ContractKind.Cache || Kind==ContractKind.Patrol;
         public static bool HasLocation(ContractKind kind) =>
-            kind==ContractKind.Cache || kind==ContractKind.Relay || kind==ContractKind.Patrol;
+            kind is ContractKind.Cache or ContractKind.Relay or ContractKind.Patrol or ContractKind.Containment;
 
         public FieldContract(ContractKind kind)
         {
             Kind=kind;
-            Remaining=kind==ContractKind.Patrol || kind==ContractKind.Hunt?50:Duration;
+            Remaining=kind is ContractKind.Patrol or ContractKind.Hunt or ContractKind.Containment?50:Duration;
         }
 
         public bool Recover()
@@ -42,9 +45,10 @@ namespace Zone04
             return true;
         }
 
-        public void RecordKill(EnemyKind kind)
+        public void RecordKill(EnemyKind kind,bool inTargetZone=false)
         {
-            if(Active && (Kind==ContractKind.Sweep || (Kind==ContractKind.Hunt && HordeRules.IsElite(kind))))
+            if(Active && (Kind==ContractKind.Sweep || (Kind==ContractKind.Hunt && HordeRules.IsElite(kind)) ||
+                (Kind==ContractKind.Containment && inTargetZone)))
                 Progress++;
         }
 

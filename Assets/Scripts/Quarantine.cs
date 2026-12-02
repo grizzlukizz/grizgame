@@ -6,7 +6,7 @@ namespace Zone04
     public sealed partial class Quarantine : MonoBehaviour
     {
         private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory, Settings, TacticalMap }
-        private enum ShotVisual { Tracer, Acid, Pulse, Frost }
+        private enum ShotVisual { Tracer, Acid, Pulse, Frost, Rivet, Flare }
 
         private sealed class Enemy
         {
@@ -19,7 +19,7 @@ namespace Zone04
             public float RepositionUntil;
             public bool HasReposition;
             public float Hp, MaxHp, Armor, Speed, Radius, Windup, Cooldown, Swing, Charge, NextHitCredit, RecoverAt, SlowUntil;
-            public bool Called;
+            public bool Called, Healing;
         }
 
         private sealed class Projectile
@@ -47,14 +47,13 @@ namespace Zone04
         {
             public readonly string Name;
             public readonly int Capacity, Pellets, Burst;
-            public readonly bool Penetrates, Slows;
+            public readonly ShotVisual Visual;
             public readonly float Damage, Delay, Reload, Speed, Reach, Spread;
             public Weapon(string name,int capacity,int pellets,float damage,float delay,float reload,float speed,float reach,
-                int burst=1,bool penetrates=false,bool slows=false,float spread=.075f)
+                int burst=1,ShotVisual visual=ShotVisual.Tracer,float spread=.075f)
             {
                 Name=name; Capacity=capacity; Pellets=pellets; Damage=damage; Delay=delay;
-                Reload=reload; Speed=speed; Reach=reach; Burst=burst; Penetrates=penetrates;
-                Slows=slows; Spread=spread;
+                Reload=reload; Speed=speed; Reach=reach; Burst=burst; Visual=visual; Spread=spread;
             }
         }
 
@@ -69,13 +68,16 @@ namespace Zone04
             new("Лёгкая винтовка",22,1,33,.29f,1.22f,52,35),
             new("Помповый дробовик",5,8,12,.79f,1.88f,38,15),
             new("Автомат с отсечкой",24,1,21,.34f,1.56f,50,29,burst:3),
-            new("Импульсная винтовка",9,1,47,.53f,1.83f,60,36,penetrates:true),
+            new("Импульсная винтовка",9,1,47,.53f,1.83f,60,36,visual:ShotVisual.Pulse),
             new("Револьвер",6,1,52,.36f,1.16f,49,25),
             new("Компактный ПП",36,1,12,.083f,1.10f,40,19),
             new("Двустволка",2,10,11,.24f,1.31f,42,13,spread:.085f),
             new("Тяжёлый карабин",12,1,57,.43f,1.68f,59,38),
             new("Автомат «Дозор»",39,1,20,.25f,1.78f,49,29,burst:4),
-            new("Криокарабин",12,1,28,.31f,1.68f,51,29,slows:true)
+            new("Криокарабин",12,1,28,.31f,1.68f,51,29,visual:ShotVisual.Frost),
+            new("Гвоздомёт «Клёпка»",14,1,39,.32f,1.42f,47,24,visual:ShotVisual.Rivet),
+            new("Сигнальный пистолет",3,1,48,.67f,1.55f,26,18,visual:ShotVisual.Flare),
+            new("Автодробовик",10,5,11,.32f,2.13f,39,13,spread:.074f)
         };
         private Camera view;
         private AudioSource audioPlayer;
@@ -88,7 +90,7 @@ namespace Zone04
         private readonly Stack<ActorModel>[] enemyModels=new Stack<ActorModel>[EnemyStats.Length];
         private int idleEnemyModels;
         private readonly List<Projectile> shots=new();
-        private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new()};
+        private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new(),new(),new()};
         private readonly List<Vector2> reinforcements=new();
         private readonly List<Supply> supplies=new();
         private ScreenState state;
@@ -209,10 +211,10 @@ namespace Zone04
         private void RetryMatch()
         {
             if(story!=null) StartStory(story.ChapterIndex);
-            else StartMatch(generated,map.Layout.Seed);
+            else StartMatch(generated,map.Layout.Seed,freight:map.Layout.IsFreight);
         }
 
-        private void StartMatch(bool randomMap,int? fixedSeed=null,int chapter=-1)
+        private void StartMatch(bool randomMap,int? fixedSeed=null,int chapter=-1,bool freight=false)
         {
             if (arenaContents!=null)
             {
@@ -220,7 +222,8 @@ namespace Zone04
                 Destroy(arenaContents.gameObject);
             }
             arenaContents=Models.Node(null,"Match",Vector3.zero);
-            map=new QuarantineMap(arenaContents,randomMap,fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):0),chapter);
+            int seed=fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):freight?ArenaLayout.FreightSeed:0);
+            map=new QuarantineMap(arenaContents,randomMap,seed,chapter,freight);
             player=new ActorModel(arenaContents,"Scout",0,true);
             loadout=new WeaponLoadout(0,Weapons[0].Capacity);
             player.Equip(ActiveWeapon);
@@ -272,6 +275,7 @@ namespace Zone04
                 if (Input.GetKeyDown(KeyCode.Alpha1)) StartMatch(false);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) StartGenerated();
                 else if (Input.GetKeyDown(KeyCode.Alpha3)) OpenCampaign();
+                else if (Input.GetKeyDown(KeyCode.Alpha4)) StartMatch(false,freight:true);
             }
             else if (state==ScreenState.Briefing)
             {
@@ -471,7 +475,10 @@ namespace Zone04
             if (burstRemaining==0) burstRemaining=Mathf.Min(w.Burst,Magazine);
             burstRemaining--;
             Magazine--;
-            string sound=w.Slows?"frost":w.Penetrates?"pulse":w.Pellets>1?"scatter":w.Burst>1?"burst":"shot";
+            string sound=w.Visual switch {
+                ShotVisual.Frost=>"frost", ShotVisual.Pulse=>"pulse", ShotVisual.Flare=>"scatter",
+                ShotVisual.Rivet=>"shot", _=>w.Pellets>1?"scatter":w.Burst>1?"burst":"shot"
+            };
             Sound(sound,.8f);
             shotTimer=burstRemaining>0?.082f:w.Delay;
             int tier=economy.Tier(ActiveWeapon);
@@ -483,7 +490,7 @@ namespace Zone04
                 Vector2 direction=w.Pellets==1?aim:RotateDirection(aim,spread);
                 AddProjectile(position,direction,w.Speed,w.Reach*(1+.12f*tier),
                     w.Damage*(1+.33f*tier)*phoneSignal.PlayerDamage,
-                    w.Slows?ShotVisual.Frost:w.Penetrates?ShotVisual.Pulse:ShotVisual.Tracer);
+                    w.Visual);
             }
         }
 
@@ -498,12 +505,15 @@ namespace Zone04
             Stack<Projectile> pool=shotPools[(int)visual];
             if(!pool.TryPop(out Projectile shot))
             {
-                bool acid=visual==ShotVisual.Acid;
-                bool pulse=visual==ShotVisual.Pulse;
-                bool frost=visual==ShotVisual.Frost;
-                Transform model=Models.Block(arenaContents,visual.ToString(),Vector3.zero,
-                    acid?.22f:pulse?.11f:.072f,acid?.18f:.072f,pulse?.42f:acid?.24f:.26f,
-                    acid?"BAFF72":frost?"ADE5FF":pulse?"88EFF9":"FFE6A1");
+                var (width,height,length,color)=visual switch {
+                    ShotVisual.Acid=>(.22f,.18f,.24f,"BAFF72"),
+                    ShotVisual.Pulse=>(.11f,.072f,.42f,"88EFF9"),
+                    ShotVisual.Frost=>(.072f,.072f,.26f,"ADE5FF"),
+                    ShotVisual.Rivet=>(.072f,.072f,.26f,"BEE3F5"),
+                    ShotVisual.Flare=>(.20f,.18f,.34f,"FF8959"),
+                    _=>(.072f,.072f,.26f,"FFE6A1")
+                };
+                Transform model=Models.Block(arenaContents,visual.ToString(),Vector3.zero,width,height,length,color);
                 Models.VisualOnly(model);
                 shot=new Projectile { Model=model, Visual=visual };
             }
@@ -567,14 +577,10 @@ namespace Zone04
                     Enemy target=FindEnemyHit(shot,delta,end,ref stop);
                     if(target!=null)
                     {
-                        if(!shot.HitRecorded)
-                        {
-                            projectilesHit++;
-                            shot.HitRecorded=true;
-                        }
+                        RecordProjectileHit(shot);
                         bool hitsArmor=target.Armor>0 && (target.Kind!=EnemyKind.Warden ||
                             Vector2.Dot(-shot.Velocity.normalized,target.Direction)>.35f);
-                        if(shot.DeflectedBy==null && hitsArmor &&
+                        if(shot.Visual!=ShotVisual.Flare && shot.DeflectedBy==null && hitsArmor &&
                             CollisionMath.RicochetRoll(Random.value,phoneSignal.RicochetPercent))
                         {
                             Deflect(shot,target,shot.Position+delta*stop);
@@ -586,6 +592,10 @@ namespace Zone04
                         }
                         if(shot.Visual==ShotVisual.Frost) target.SlowUntil=elapsed+1.35f;
                         ApplyBulletHit(target,shot.Damage,hitsArmor);
+                        if(shot.Visual==ShotVisual.Flare)
+                            FlareImpact(shot,shot.Position+delta*stop,target);
+                        else if(shot.Visual==ShotVisual.Rivet && hitsArmor)
+                            target.Armor=Mathf.Max(0,target.Armor-shot.Damage*.45f);
                         if(!shot.Penetrates) return false;
                         shot.Penetrates=false;
                         shot.Pierced=target;
@@ -596,13 +606,33 @@ namespace Zone04
                         continue;
                     }
                 }
-                if(stop<=1 || map.Blocked(end,0)) return false;
+                if(stop<=1 || map.Blocked(end,0))
+                {
+                    if(shot.Visual==ShotVisual.Flare)
+                    {
+                        float contact=stop<=1?Mathf.Max(0,stop-.02f/Mathf.Max(.02f,delta.magnitude)):0;
+                        FlareImpact(shot,shot.Position+delta*contact);
+                    }
+                    return false;
+                }
                 shot.Life-=travel;
                 left-=travel;
                 shot.Position=end;
             }
+            if(shot.Life<=0)
+            {
+                if(shot.Visual==ShotVisual.Flare) FlareImpact(shot,shot.Position);
+                return false;
+            }
             shot.Model.position=World(shot.Position,.82f);
-            return shot.Life>0;
+            return true;
+        }
+
+        private void RecordProjectileHit(Projectile shot)
+        {
+            if(shot.HitRecorded) return;
+            projectilesHit++;
+            shot.HitRecorded=true;
         }
 
         private void Deflect(Projectile shot,Enemy enemy,Vector2 contact)
@@ -612,7 +642,7 @@ namespace Zone04
             CollisionMath.Reflect(shot.Velocity.x,shot.Velocity.y,normal.x,normal.y,out float vx,out float vy);
             shot.Velocity=new Vector2(vx,vy)*.78f;
             // Armor still wears down if the ricochet chance reaches 100% in a long match.
-            enemy.Armor=Mathf.Max(0,enemy.Armor-shot.Damage*.20f);
+            enemy.Armor=Mathf.Max(0,enemy.Armor-shot.Damage*(shot.Visual==ShotVisual.Rivet?.38f:.20f));
             MarkHit(Mint);
             shot.Damage*=.55f;
             shot.Position=enemy.Position+normal*(enemy.Radius+.018f);
@@ -777,7 +807,8 @@ namespace Zone04
         private static readonly (float Health,float Speed,float Radius)[] EnemyStats={
             (1,2.6f,.40f),(.62f,4.9f,.35f),(1.55f,2.05f,.49f),(.84f,2.62f,.41f),(1.02f,2.54f,.42f),
             (6.7f,3.36f,.69f),(1.18f,3.7f,.51f),(1.20f,3f,.53f),(1.32f,2.8f,.43f),
-            (.58f,4.4f,.34f),(1.76f,2.45f,.62f),(.99f,2.58f,.45f),(1.40f,3.0f,.50f)
+            (.58f,4.4f,.34f),(1.76f,2.45f,.62f),(.99f,2.58f,.45f),(1.40f,3.0f,.50f),
+            (1.13f,2.45f,.43f),(1.95f,2.45f,.59f)
         };
 
         private void Spawn(EnemyKind kind,Vector2 point)
@@ -823,7 +854,9 @@ namespace Zone04
                 if(e.Kind==EnemyKind.Regenerator && elapsed>=e.RecoverAt)
                     e.Hp=Mathf.Min(e.MaxHp,e.Hp+e.MaxHp*.15f*dt);
                 bool volatileEnemy=e.Kind==EnemyKind.Bloater;
-                float attackRange=ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:reach;
+                bool breaker=e.Kind==EnemyKind.Breaker;
+                bool medic=e.Kind==EnemyKind.Medic;
+                float attackRange=ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:breaker?ShockRadius:reach;
                 bool needsSight=gap<=attackRange || (ranged && gap<13) || CanFlank(e.Kind,gap);
                 bool? clear=needsSight && e.Charge<=0 && e.Windup<=0
                     ? map.FirstCover(e.Position,position)>=1 : (bool?)null;
@@ -859,8 +892,20 @@ namespace Zone04
                             continue;
                         }
                         e.Swing=1;
+                        e.Model.HideAreaWarning();
                         e.Cooldown=ranged?2.4f:charging?2.45f:.82f;
-                        if(charging)
+                        if(e.Healing)
+                        {
+                            e.Healing=false;
+                            e.Cooldown=5.1f;
+                            HealPack(e,true);
+                        }
+                        else if(breaker)
+                        {
+                            e.Cooldown=3.15f;
+                            Shockwave(e,gap);
+                        }
+                        else if(charging)
                             e.Charge=.39f;
                         else if(ranged)
                         {
@@ -888,10 +933,17 @@ namespace Zone04
                             Hurt(e.Kind==EnemyKind.Boss?28:e.Kind==EnemyKind.Warden?19:e.Kind==EnemyKind.Armored || enraged?16:10,e.Position);
                     }
                 }
+                else if(medic && e.Cooldown<=0 && gap<=11 && HealPack(e,false))
+                {
+                    e.Healing=true;
+                    e.Windup=HealWindup;
+                    e.Model.ShowAreaWarning(HealRadius,"9BEFD3");
+                }
                 else if(e.Cooldown<=0 && gap<=attackRange && clear==true
                     && (!charging || gap<=reach || OpenCharge(e,toPlayer/gap,gap,reach)))
                 {
-                    e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:.29f;
+                    e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:breaker?ShockWindup:.29f;
+                    if(breaker) e.Model.ShowAreaWarning(ShockRadius,"FFA866");
                     e.Aim=AttackAim(e,toPlayer,gap,ranged,charging,reach);
                     e.HasReposition=false;
                     e.RepositionUntil=0;
@@ -965,7 +1017,9 @@ namespace Zone04
             RemoveFromEnemyGrid(e,EnemyCell(e.Position));
             ReleaseEnemyModel(e);
             kills++;
-            fieldContract?.RecordKill(e.Kind);
+            if(fieldContract!=null)
+                fieldContract.RecordKill(e.Kind,(e.Position-fieldPoint).sqrMagnitude<=
+                    FieldContract.ContainmentRadius*FieldContract.ContainmentRadius);
             bool boss=e.Kind==EnemyKind.Boss;
             if(boss && story!=null) storyBossDefeated=true;
             economy.Credit(boss?450:e.Kind==EnemyKind.Armored || e.Kind==EnemyKind.Charger?85:65);
@@ -1206,6 +1260,11 @@ namespace Zone04
                         e.Kind==EnemyKind.Regenerator?StoryViolet:EnemyMarker);
                 if(huntTarget)
                     Fill(new Rect(point.x+18,point.y-17,5,5),ContractGreen);
+                if(e.Windup>0 && (e.Healing || e.Kind==EnemyKind.Breaker))
+                {
+                    DrawPackWarning(e,point);
+                    continue;
+                }
                 if(e.Kind==EnemyKind.Bloater && e.Windup>0)
                 {
                     GUI.Label(new Rect(point.x-30,point.y-44,75,23),"ВЗРЫВ",small);
@@ -1293,10 +1352,10 @@ namespace Zone04
             }
             if(seedError.Length>0)
                 GUI.Label(new Rect(x+32,y+368,440,24),seedError,small);
-            if(GUI.Button(new Rect(x+32,y+403,440,47),"1   Классическая карта",button)) StartMatch(false);
-            if(GUI.Button(new Rect(x+32,y+461,440,47),"2   Случайная карта",button)) StartGenerated();
-            if(GUI.Button(new Rect(x+32,y+517,440,47),"3   Сюжетная кампания",button))
-                OpenCampaign();
+            if(GUI.Button(new Rect(x+32,y+403,214,47),"1   Классическая карта",button)) StartMatch(false);
+            if(GUI.Button(new Rect(x+258,y+403,214,47),"2   Случайная карта",button)) StartGenerated();
+            if(GUI.Button(new Rect(x+32,y+462,440,47),"4   Грузовой терминал",button)) StartMatch(false,freight:true);
+            if(GUI.Button(new Rect(x+32,y+518,440,47),"3   Сюжетная кампания",button)) OpenCampaign();
             if(GUI.Button(new Rect(x+32,y+582,214,41),"Настройки",button))
                 OpenSettings();
             if(GUI.Button(new Rect(x+258,y+582,214,41),"Выйти",button)) Application.Quit();
@@ -1411,7 +1470,8 @@ namespace Zone04
                     string purchase=station.Kind==StationKind.Weapon || station.Kind==StationKind.Case
                         ? loadout.Count==WeaponLoadout.SlotCount?$" · Замена слота {loadout.ActiveSlot+1}":" · Второе оружие"
                         : "";
-                    hint="E   "+StationTitle(station)+"  ·  "+detail+(unavailable.Length==0?purchase:"");
+                    string trait=station.Kind==StationKind.Weapon?WeaponTrait(station.Weapon):"";
+                    hint="E   "+StationTitle(station)+trait+"  ·  "+detail+(unavailable.Length==0?purchase:"");
                     if(supply!=null) hint+="     F  Припасы";
                 }
                 var r=new Rect(w/2-335,h-194,670,34);
@@ -1452,6 +1512,8 @@ namespace Zone04
             WavePattern.Regrowth=>"Регенерация",
             WavePattern.Guard=>"Щитоносцы",
             WavePattern.Frenzy=>"Берсерки",
+            WavePattern.Support=>"Группа санитаров",
+            WavePattern.Quake=>"Ударная волна",
             _=>"Обычная волна"
         };
 
@@ -1492,7 +1554,7 @@ namespace Zone04
         private void ReturnToTitle()
         {
             SaveBest();
-            StartMatch(generated);
+            StartMatch(generated,freight:map.Layout.IsFreight);
             state=ScreenState.Title;
             FocusCamera(position-Vector2.right*4,true);
         }

@@ -168,7 +168,9 @@ namespace Zone04
             int stage=story.Current.Pressure;
             if(storySpawnTimer>0 || enemies.Count>=ActiveEnemyLimit || !FindSpawn(out Vector2 point)) return;
             float roll=Random.value;
-            EnemyKind kind=stage>=5 && roll<.06f ? EnemyKind.Berserker
+            EnemyKind kind=story.ChapterIndex>=1 && stage>=3 && roll>=.86f && roll<.93f ? EnemyKind.Medic
+                : story.ChapterIndex==2 && stage>=4 && roll>=.93f && roll<.99f ? EnemyKind.Breaker
+                : stage>=5 && roll<.06f ? EnemyKind.Berserker
                 : stage>=4 && roll<.12f ? EnemyKind.Warden
                 : stage>=4 && roll<.18f ? EnemyKind.Regenerator
                 : stage>=4 && roll<.22f ? EnemyKind.SplitSpitter

@@ -24,7 +24,9 @@ namespace Zone04
             }
         }
 
+        internal const int FreightSeed=8146;
         internal const int OriginalCoverCount=10;
+        private const int GeneratedCoverCount=20;
         internal static readonly (string Name,float Width,float Depth,float Height,string Color)[] CoverModels = {
             ("Container",4,2.2f,2.24f,"437C81"), ("Bus",5.8f,2.05f,1.93f,"D5AD60"),
             ("Crates",4,2.2f,.92f,"A98158"), ("Planter",4.6f,2.2f,.65f,"8DA17C"),
@@ -35,7 +37,9 @@ namespace Zone04
             ("Checkpoint",3.7f,2.35f,1.84f,"777E96"), ("Forklift",2.5f,2.10f,1.57f,"C69757"),
             ("Road barrier",4.30f,1.10f,1.00f,"A3A49C"), ("Pipe stack",4.35f,2.45f,1.20f,"637C81"),
             ("Transit shelter",3.80f,2.05f,2.10f,"587D89"), ("Water tank",3.30f,2.50f,1.69f,"698D98"),
-            ("Site office",4.70f,2.80f,2.24f,"8F747E"), ("Radio trailer",3.80f,2.30f,2.08f,"748C60")
+            ("Site office",4.70f,2.80f,2.24f,"8F747E"), ("Radio trailer",3.80f,2.30f,2.08f,"748C60"),
+            ("Freight wagon",7.0f,2.42f,2.45f,"8C6470"), ("Loading dock",5.20f,3.8f,1.14f,"657986"),
+            ("Cable drums",4.40f,2.35f,1.56f,"826C59"), ("Weigh station",4.0f,2.78f,2.36f,"468685")
         };
 
         internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
@@ -56,14 +60,36 @@ namespace Zone04
 
         public readonly string Name;
         public readonly int Seed, Palette;
+        public readonly bool IsFreight;
         public readonly float[] Vertical, Horizontal;
         public readonly float RoadWidth;
         public readonly List<Cover> Covers = new();
         public readonly List<(float X,float Z,int Ammo,int Healing,int Points)> Caches = new();
 
-        public ArenaLayout(bool generated,int seed,int chapter=-1)
+        public ArenaLayout(bool generated,int seed,int chapter=-1,bool freight=false)
         {
             Seed=seed;
+            IsFreight=freight;
+            if(freight)
+            {
+                Name="Грузовой терминал";
+                Palette=2;
+                RoadWidth=5.8f;
+                Vertical=new[]{-31f,-17f,17f,31f};
+                Horizontal=new[]{-28f,0,26};
+                Covers.AddRange(new[]{
+                    new Cover(-24,17,20,true),new Cover(-24,-13,20,true),new Cover(24,16,20,true),
+                    new Cover(-37,-15,23,false),new Cover(37,13,23,false),new Cover(37,-16,20,true),
+                    new Cover(6,23,21,false),new Cover(-7,23,21,false),new Cover(8,-18,21,false),
+                    new Cover(-8,-20,22,true),new Cover(24,-12,22,false),new Cover(-37,18,22,true),
+                    new Cover(11,35,6,false),new Cover(-8,37,11,false),new Cover(23,36,13,true),
+                    new Cover(-24,-36,12,true),new Cover(-8,-36,2,false),new Cover(13,-34,14,false)
+                });
+                Caches.AddRange(new (float,float,int,int,int)[]{
+                    (-23,-1,35,0,0),(34,-29,22,25,0),(-35,32,20,0,195),(3,39,44,0,0),(3,-33,17,24,0)
+                });
+                return;
+            }
             var rng=new Random(seed);
             if(chapter==1 || chapter==2)
             {
@@ -170,7 +196,7 @@ namespace Zone04
             for(int attempt=0;attempt<240 && Covers.Count<desired;attempt++)
             {
                 var candidate=new Cover(rng.Next(-38,39),rng.Next(-38,39),
-                    rng.Next(OriginalCoverCount,CoverModels.Length),rng.Next(2)==0);
+                    rng.Next(OriginalCoverCount,GeneratedCoverCount),rng.Next(2)==0);
                 TryAddLandmark(candidate,3.25f);
             }
             // Dense districts can use the outer verges without blocking intersections.
@@ -178,7 +204,7 @@ namespace Zone04
             for(int step=0;step<76 && Covers.Count<desired;step++)
             {
                 int spot=(first+step)%76;
-                int kind=rng.Next(OriginalCoverCount,CoverModels.Length);
+                int kind=rng.Next(OriginalCoverCount,GeneratedCoverCount);
                 float along=-36+4*(spot%19);
                 float edge=spot/19%2==0?42:-42;
                 bool sideways=spot<38;

@@ -98,3 +98,8 @@ def plate():
 
 tire()
 plate()
+
+
+# Tapered equipment shell, shared by the operator, weapons and cargo terminal.
+rings("cowl", [(-1, .84, .83), (-.62, 1, 1), (.48, .98, .93), (1, .59, .66)], 8, .075)
+rings("grip", [(-1, .63, .73), (-.63, .86, 1), (.48, 1, .85), (1, .75, .70)], 6, .043)
