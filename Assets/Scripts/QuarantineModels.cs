@@ -307,6 +307,16 @@ namespace Zone04
             return leg;
         }
 
+        public void EquipFieldGear(GearKind item)
+        {
+            string signal=item switch {GearKind.Decoy=>"FFD48A",GearKind.Medical=>"A0EDB6",_=>"8DDCFF"};
+            Transform module=Models.Node(torso,"Field gear",new Vector3(.26f,.39f,-.265f));
+            Models.Part(module,"Module shell","cowl",Vector3.zero,new Vector3(.20f,.30f,.185f),"536A7F");
+            Models.Glow(module,"Charge strip",new Vector3(0,.085f,-.093f),new Vector3(.134f,.046f,.024f),signal,.47f);
+            if(item==GearKind.Decoy)
+                Models.Block(module,"Antenna",new Vector3(.046f,.197f,-.04f),.027f,.18f,.026f,"97ACB6");
+        }
+
         public void Equip(int index)
         {
             if(weapon!=null) weapon.gameObject.SetActive(false);

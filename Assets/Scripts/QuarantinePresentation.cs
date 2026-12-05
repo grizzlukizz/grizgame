@@ -12,8 +12,6 @@ namespace Zone04
             ("3B4D50","F8EABE","A6AB9E",1.21f,-34,1.04f),
             ("1F3649","C5EEFF","859DAE",1.12f,-61,.88f)
         };
-        private static readonly (string Sky,string Sun,string Ambient,float Intensity,float Bearing,float Pitch) NightLight=
-            ("25334A","C6DDFF","879CBB",1.06f,-50,.91f);
         private readonly AudioSource[] positionalVoices=new AudioSource[8];
         private int voiceCursor;
         private float playerStepReady,enemyStepReady;
@@ -23,15 +21,9 @@ namespace Zone04
 
         private void ApplyDistrictLight()
         {
-            var district=watch==null?DistrictLight[map.Layout.Palette]:NightLight;
-            view.backgroundColor=Models.Tint(district.Sky);
-            sun.color=Models.Tint(district.Sun);
-            sun.intensity=district.Intensity;
             sun.shadows=drawShadows?LightShadows.Soft:LightShadows.None;
-            sun.transform.rotation=Quaternion.Euler(47,district.Bearing,0);
-            RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight=Models.Tint(district.Ambient);
-            if(ambience!=null) ambience.pitch=district.Pitch;
+            BeginWeather();
+            if(ambience!=null) ambience.pitch=DistrictLight[map.Layout.Palette].Pitch;
             playerStepReady=enemyStepReady=0;
             rightFoot=false;
         }
@@ -54,7 +46,7 @@ namespace Zone04
                 ambience.playOnAwake=false;
                 ambience.clip=GetSound("district");
                 ambience.loop=true;
-                ambience.pitch=watch==null?DistrictLight[map.Layout.Palette].Pitch:NightLight.Pitch;
+                ambience.pitch=DistrictLight[map.Layout.Palette].Pitch;
                 ambience.volume=0;
                 if(ambience.clip!=null) ambience.Play();
             }

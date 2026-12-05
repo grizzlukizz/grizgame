@@ -6,7 +6,7 @@ namespace Zone04
     {
         private static readonly int[] FrameLimits={60,120,-1,30};
         private static readonly string[] SettingsTabs={"Изображение","Звук","Управление"};
-        private static readonly string[] ActionNames={"Рывок","Перезарядка","Действие и покупка","Подобрать припасы","Тактическая карта","Смена оружия"};
+        private static readonly string[] ActionNames={"Рывок","Перезарядка","Действие и покупка","Подобрать припасы","Тактическая карта","Смена оружия","Полевой модуль"};
         private static readonly Color CrosshairLime=Models.Tint("B8FA77");
         private static readonly Color CrosshairEdge=Models.Tint("18212E");
         private readonly ActionBindings bindings=new();
@@ -26,6 +26,7 @@ namespace Zone04
         {
             frameLimitIndex=Mathf.Clamp(PlayerPrefs.GetInt("Zone04.FrameLimit",1),0,FrameLimits.Length-1);
             reducedFlashes=PlayerPrefs.GetInt("Zone04.ReducedFlashes",0)==1;
+            showWeather=PlayerPrefs.GetInt("Zone04.RainOverlay",1)==1;
             highContrast=PlayerPrefs.GetInt("Zone04.Contrast",0)==1;
             cameraLead=PlayerPrefs.GetInt("Zone04.CameraLead",1)==1;
             drawShadows=PlayerPrefs.GetInt("Zone04.Shadows",1)==1;
@@ -34,7 +35,8 @@ namespace Zone04
             for(int i=0;i<bindings.Count;i++)
             {
                 var action=(GameAction)i;
-                bindings.Assign(action,(KeyCode)PlayerPrefs.GetInt("Zone04.Key."+action,(int)ActionBindings.Default(action)));
+                string key="Zone04.Key."+action;
+                if(PlayerPrefs.HasKey(key)) bindings.Assign(action,(KeyCode)PlayerPrefs.GetInt(key));
             }
             ApplyFrameLimit();
         }
@@ -129,6 +131,7 @@ namespace Zone04
                 sun.shadows=shadows?LightShadows.Soft:LightShadows.None;
             }
             cameraLead=SettingButton(new Rect(x+26,y+373,556,42),"Смещение камеры к курсору",cameraLead,"Zone04.CameraLead");
+            showWeather=SettingButton(new Rect(x+26,y+424,556,42),"Капли дождя на экране",showWeather,"Zone04.RainOverlay");
         }
 
         private void DrawSoundOptions(float x,float y)
@@ -164,9 +167,9 @@ namespace Zone04
             for(int i=0;i<bindings.Count;i++)
             {
                 var action=(GameAction)i;
-                float row=y+160+i*42;
+                float row=y+157+i*36;
                 GUI.Label(new Rect(x+28,row+5,352,29),ActionNames[i],small);
-                if(GUI.Button(new Rect(x+391,row,191,35),bindingAction==action?"Нажми клавишу":ActionKey(action),button))
+                if(GUI.Button(new Rect(x+391,row,191,32),bindingAction==action?"Нажми клавишу":ActionKey(action),button))
                 {
                     bindingAction=action;
                     invalidBinding=false;

@@ -2,11 +2,11 @@ using UnityEngine;
 
 namespace Zone04
 {
-    internal enum GameAction { Dash, Reload, Use, Collect, Map, SwitchWeapon }
+    internal enum GameAction { Dash, Reload, Use, Collect, Map, SwitchWeapon, Equipment }
 
     internal sealed class ActionBindings
     {
-        private static readonly KeyCode[] Defaults={KeyCode.Space,KeyCode.R,KeyCode.E,KeyCode.F,KeyCode.M,KeyCode.Q};
+        private static readonly KeyCode[] Defaults={KeyCode.Space,KeyCode.R,KeyCode.E,KeyCode.F,KeyCode.M,KeyCode.Q,KeyCode.G};
         private readonly KeyCode[] keys=(KeyCode[])Defaults.Clone();
 
         public int Count => keys.Length;

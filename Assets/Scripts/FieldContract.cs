@@ -2,7 +2,7 @@ using System;
 
 namespace Zone04
 {
-    internal enum ContractKind { Cache, Relay, Sweep, Hunt, Patrol, Containment }
+    internal enum ContractKind { Cache, Relay, Sweep, Hunt, Patrol, Containment, Courier, QuietPost }
 
     internal sealed class FieldContract
     {
@@ -14,6 +14,7 @@ namespace Zone04
         public const int PatrolStops=2;
         public const float ContainmentRadius=4.2f;
         public const int ContainmentKills=5;
+        public const float QuietSeconds=11;
 
         public ContractKind Kind { get; }
         public float Remaining { get; private set; }
@@ -22,20 +23,25 @@ namespace Zone04
             ContractKind.Relay=>RelaySeconds,
             ContractKind.Sweep=>SweepKills,
             ContractKind.Hunt=>EliteKills,
-            ContractKind.Patrol=>PatrolStops,
+            ContractKind.Patrol or ContractKind.Courier=>PatrolStops,
+            ContractKind.QuietPost=>QuietSeconds,
             ContractKind.Containment=>ContainmentKills,
             _=>1
         };
         public bool Complete => Progress>=Goal;
         public bool Active => Remaining>0 && !Complete;
-        public bool RequiresUse => Kind==ContractKind.Cache || Kind==ContractKind.Patrol;
+        public bool RequiresUse => Kind is ContractKind.Cache or ContractKind.Patrol or ContractKind.Courier;
+        public bool Carrying => Kind==ContractKind.Courier && Active && Progress==1;
         public static bool HasLocation(ContractKind kind) =>
-            kind is ContractKind.Cache or ContractKind.Relay or ContractKind.Patrol or ContractKind.Containment;
+            kind is ContractKind.Cache or ContractKind.Relay or ContractKind.Patrol or ContractKind.Containment or ContractKind.Courier or ContractKind.QuietPost;
 
         public FieldContract(ContractKind kind)
         {
             Kind=kind;
-            Remaining=kind is ContractKind.Patrol or ContractKind.Hunt or ContractKind.Containment?50:Duration;
+            Remaining=kind switch {
+                ContractKind.Courier=>57, ContractKind.QuietPost=>55,
+                ContractKind.Patrol or ContractKind.Hunt or ContractKind.Containment=>50, _=>Duration
+            };
         }
 
         public bool Recover()
@@ -52,12 +58,18 @@ namespace Zone04
                 Progress++;
         }
 
+        public void InterruptHold()
+        {
+            if(Kind==ContractKind.QuietPost && Active) Progress=0;
+        }
+
         public void Advance(float dt,bool inZone)
         {
             if(!Active || dt<=0) return;
             float step=Math.Min(dt,Remaining);
-            if(Kind==ContractKind.Relay && inZone)
+            if(inZone && Kind is ContractKind.Relay or ContractKind.QuietPost)
                 Progress=Math.Min(Goal,Progress+step);
+            else if(!inZone) InterruptHold();
             Remaining=Math.Max(0,Remaining-step);
         }
     }

@@ -85,6 +85,21 @@ def render():
     return base, action, peak
 
 
+def render_rain_score():
+    rain = [0.0] * SAMPLES
+    for measure, chord in enumerate(CHORDS):
+        start = measure * BAR
+        note(rain, start, 3.78, chord[0] - 12, .13, 'pad')
+        for pitch in chord[1:]:
+            note(rain, start + .16, 3.59, pitch, .052, 'pad')
+        note(rain, start + .69, 1.03, chord[2] + 12, .077, 'pluck')
+        note(rain, start + 2.71, .86, chord[1] + 12, .084, 'pluck')
+    for beat, pitch in MOTIF[::3]:
+        note(rain, beat + .31, .75, pitch, .102, 'pluck')
+    return rain
+
+
 if __name__ == '__main__':
     for name, stem in zip(('music_base', 'music_action', 'music_peak'), render()):
         export(name, RATE, stem)
+    export('music_rain', RATE, render_rain_score())

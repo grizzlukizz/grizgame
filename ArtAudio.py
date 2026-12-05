@@ -83,6 +83,26 @@ def step(seed, frequency):
         yield sole * envelope
 
 
+def rainfall():
+    rate, duration = 16000, 4
+    rng = random.Random(5743)
+    noise = [rng.uniform(-1, 1) for _ in range(rate * duration)]
+    for i, current in enumerate(noise):
+        phase = i * math.tau / len(noise)
+        air = (current + noise[i-1] + noise[i-2] + noise[i-3]) * .25
+        ripple = abs(noise[i-5]) ** 7 * (current - noise[i-1])
+        yield (.24 * air + .094 * ripple) * (.78 + .14 * math.sin(phase * 2) + .08 * math.cos(phase * 5))
+
+
+def pulse_gear():
+    rate = 16000
+    for i in range(round(rate * .54)):
+        t = i / rate
+        phase = math.tau * (59 * t + 6.5 * (1 - math.exp(-17 * t)))
+        echo = math.sin(phase * 1.48 + .45 * math.sin(t * 76))
+        yield (.42 * math.sin(phase) + .20 * echo) * min(1, t * 170, (.54 - t) * 55) * math.exp(-t * 6.3)
+
+
 if __name__ == "__main__":
     export("district", 11025, district())
     export("impact", 22050, impact())
@@ -92,3 +112,7 @@ if __name__ == "__main__":
     export("arc", 22050, arc())
     export("step_a", 16000, step(916, 91))
     export("step_b", 16000, step(389, 104))
+    export("rainfall", 16000, rainfall())
+    export("gear_pulse", 16000, pulse_gear())
+    export("gear_med", 16000, cue((371, 554, 661, 831), .55, .25))
+    export("gear_decoy", 16000, cue((1300, 770, 1150), .21, .24))

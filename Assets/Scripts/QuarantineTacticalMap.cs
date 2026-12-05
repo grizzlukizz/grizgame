@@ -55,7 +55,13 @@ namespace Zone04
                 Array.Fill(pixels,color,row*MapPixels+x,right-x);
         }
 
-        private void OnDestroy() => ClearMapBackground();
+        private void OnDestroy()
+        {
+            ClearMapBackground();
+            if(weatherMaterial!=null) Destroy(weatherMaterial);
+            Shader.SetGlobalFloat(WetnessId,0);
+            Shader.SetGlobalVector(FogRangeId,Vector4.zero);
+        }
 
         private static Vector2 ToMapScreen(Rect area,Vector2 point)
         {
@@ -111,6 +117,8 @@ namespace Zone04
             DrawStoryMap(area,scale);
             DrawWatchMap(area,scale);
             DrawContractMap(area,scale);
+
+            if(elapsed<decoyUntil) MarkMap(area,decoyPoint,6*scale,Gold);
 
             if(waypoint.HasValue)
             {
