@@ -103,3 +103,5 @@ plate()
 # Tapered equipment shell, shared by the operator, weapons and cargo terminal.
 rings("cowl", [(-1, .84, .83), (-.62, 1, 1), (.48, .98, .93), (1, .59, .66)], 8, .075)
 rings("grip", [(-1, .63, .73), (-.63, .86, 1), (.48, 1, .85), (1, .75, .70)], 6, .043)
+
+rings("turbine", [(-1, .84, .84), (-.68, 1, 1), (.59, 1, 1), (.82, .76, .76), (1, .38, .38)], 12, .028)

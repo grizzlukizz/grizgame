@@ -126,7 +126,7 @@ namespace Zone04
                 if(RunRecords.RecordChapter(story.ChapterIndex,difficulty,Mathf.CeilToInt(elapsed),storyLogsFound))
                     PlayerPrefs.Save();
                 SaveBest();
-                Sound("wave");
+                Sound("success",.8f);
                 return;
             }
             int previousWave=wave;

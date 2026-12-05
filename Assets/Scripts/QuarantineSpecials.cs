@@ -12,7 +12,7 @@ namespace Zone04
         private static readonly Color HealWarning=Models.Tint("9BEFD3");
 
         private static bool IsWoundedAlly(Enemy ally) =>
-            ally.Kind is not (EnemyKind.Medic or EnemyKind.Boss) && ally.Hp>0 && ally.Hp<ally.MaxHp*.88f;
+            ally.Kind!=EnemyKind.Medic && !HordeRules.IsBoss(ally.Kind) && ally.Hp>0 && ally.Hp<ally.MaxHp*.88f;
 
         private bool HealPack(Enemy medic,bool apply)
         {
@@ -33,12 +33,43 @@ namespace Zone04
             return healed>0;
         }
 
+        private static float ShockRadiusFor(Enemy enemy) => enemy.Kind==EnemyKind.Overseer?4.25f:ShockRadius;
+        private static float ShockTimeFor(Enemy enemy) => enemy.Kind==EnemyKind.Overseer?.97f:ShockWindup;
+
         private void Shockwave(Enemy enemy,float distance)
         {
-            ShowBurst(enemy.Position,ShockRadius,"D39566");
-            SoundAt("volatile",enemy.Position,.77f);
-            if(distance<=ShockRadius && map.FirstCover(enemy.Position,position)>=1)
-                Hurt(23,enemy.Position);
+            bool overseer=enemy.Kind==EnemyKind.Overseer;
+            float radius=ShockRadiusFor(enemy);
+            ShowBurst(enemy.Position,radius,overseer?"A5D1FF":"D39566");
+            SoundAt(overseer?"warden":"volatile",enemy.Position,.77f);
+            if(distance<=radius && map.FirstCover(enemy.Position,position)>=1)
+                Hurt(overseer?30:23,enemy.Position);
+        }
+
+        private void ChainArc(Enemy first,float damage)
+        {
+            Enemy second=null;
+            float best=4.1f*4.1f;
+            foreach(Enemy other in enemies)
+            {
+                if(other==first || other.Hp<=0) continue;
+                float gap=(other.Position-first.Position).sqrMagnitude;
+                if(gap>=best || map.FirstCover(first.Position,other.Position)<1) continue;
+                best=gap;
+                second=other;
+            }
+            if(second==null) return;
+            Vector2 delta=second.Position-first.Position;
+            if(!reducedFlashes && best>.01f)
+            {
+                Transform beam=Models.Glow(arenaContents,"Chain discharge",World(first.Position+delta*.5f,.84f),
+                    new Vector3(.075f,.079f,Mathf.Sqrt(best)),"A9D7FF",.72f);
+                beam.rotation=Quaternion.Euler(0,Yaw(delta),0);
+                Destroy(beam.gameObject,.10f);
+            }
+            SoundAt("arc",second.Position,.44f);
+            bool armorHit=second.Armor>0 && (second.Kind!=EnemyKind.Warden || Vector2.Dot(-delta.normalized,second.Direction)>.35f);
+            ApplyBulletHit(second,damage*.56f,armorHit);
         }
 
         private void FlareImpact(Projectile shot,Vector2 point,Enemy directHit=null)
@@ -72,9 +103,9 @@ namespace Zone04
         private void DrawPackWarning(Enemy enemy,Vector2 point)
         {
             bool healing=enemy.Healing;
-            Color color=healing?HealWarning:BlastWarning;
+            Color color=healing?HealWarning:enemy.Kind==EnemyKind.Overseer?WatchColor:BlastWarning;
             GUI.Label(new Rect(point.x-36,point.y-46,105,24),healing?"САНИТАР":"УДАР",small);
-            Meter(new Rect(point.x-21,point.y-24,42,4),1-enemy.Windup/(healing?HealWindup:ShockWindup),color);
+            Meter(new Rect(point.x-21,point.y-24,42,4),1-enemy.Windup/(healing?HealWindup:ShockTimeFor(enemy)),color);
         }
     }
 }

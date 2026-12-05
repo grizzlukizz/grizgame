@@ -5,6 +5,7 @@ Shader "Zone04/Surface"
         _Color ("Color", Color) = (1,1,1,1)
         _Glossiness ("Smoothness", Range(0,1)) = 0.22
         _Metallic ("Metallic", Range(0,1)) = 0
+        _Glow ("Emission", Range(0,1)) = 0
     }
     SubShader
     {
@@ -17,6 +18,7 @@ Shader "Zone04/Surface"
         struct Input { float3 worldPos; };
         UNITY_INSTANCING_BUFFER_START(PartColors)
             UNITY_DEFINE_INSTANCED_PROP(fixed4, _Color)
+            UNITY_DEFINE_INSTANCED_PROP(half, _Glow)
         UNITY_INSTANCING_BUFFER_END(PartColors)
         half _Glossiness;
         half _Metallic;
@@ -24,6 +26,7 @@ Shader "Zone04/Surface"
         void surf(Input info, inout SurfaceOutputStandard o)
         {
             o.Albedo = UNITY_ACCESS_INSTANCED_PROP(PartColors, _Color).rgb;
+            o.Emission = o.Albedo * UNITY_ACCESS_INSTANCED_PROP(PartColors, _Glow);
             o.Smoothness = _Glossiness;
             o.Metallic = _Metallic;
             o.Alpha = 1;

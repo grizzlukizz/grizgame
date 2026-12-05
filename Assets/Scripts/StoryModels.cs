@@ -22,7 +22,7 @@ namespace Zone04
                     Box(root,"Antenna mast",0,1.75f,-.21f,.13f,2.38f,.13f,Edges);
                     Box(root,"Antenna crossbar",0,2.82f,-.21f,1.11f,.07f,.06f,Edges);
                     Box(root,"Antenna crossbar",0,2.48f,-.21f,.74f,.06f,.06f,Edges);
-                    Box(root,"Transmission indicator",0,3,-.21f,.16f,.16f,.16f,Light);
+                    Models.Glow(root,"Transmission indicator",new Vector3(0,3,-.21f),new Vector3(.16f,.16f,.16f),Light,.66f);
                     break;
                 case SignalMission.SiteModel.Terminal:
                     Console(root);
@@ -120,7 +120,7 @@ namespace Zone04
         private static void Lamp(Transform root,string color)
         {
             Models.Part(root,"Lamp bracket","barrel",new Vector3(0,.15f,0),new Vector3(.37f,.29f,.37f),Metal);
-            Models.VisualOnly(Models.Part(root,"Lamp lens","helmet",new Vector3(0,.32f,0),new Vector3(.26f,.17f,.26f),color));
+            Models.VisualOnly(Models.Part(root,"Lamp lens","helmet",new Vector3(0,.32f,0),new Vector3(.26f,.17f,.26f),color,.64f));
         }
 
         private static void Ambulance(Transform root)

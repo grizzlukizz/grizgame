@@ -35,9 +35,9 @@ namespace Zone04
             {
                 Transform model=kind switch {
                     EffectKind.Muzzle=>Models.Part(arenaContents,"Muzzle light","plate",Vector3.zero,
-                        new Vector3(.20f,.19f,.43f),"FFE698"),
+                        new Vector3(.20f,.19f,.43f),"FFE698",.62f),
                     EffectKind.Dash=>Models.Block(arenaContents,"Dash streak",Vector3.zero,.36f,.04f,1.22f,"8FD3D2"),
-                    _=>Models.Part(arenaContents,"Impact sparks","grip",Vector3.zero,new Vector3(.16f,.19f,.32f),"EECB89")
+                    _=>Models.Part(arenaContents,"Impact sparks","grip",Vector3.zero,new Vector3(.16f,.19f,.32f),"EECB89",.43f)
                 };
                 Models.VisualOnly(model);
                 effect=new CombatEffect {Model=model,Kind=kind,Lifetime=lifetime};

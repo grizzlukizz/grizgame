@@ -19,10 +19,10 @@ namespace Zone04
         private QuarantineNavigation regularRoutes, heavyRoutes;
         internal IReadOnlyList<Rect> CoverAreas => obstacles.Areas;
 
-        public QuarantineMap(Transform parent,bool generated,int seed,int chapter=-1,bool freight=false)
+        public QuarantineMap(Transform parent,bool generated,int seed,int chapter=-1,ArenaPreset preset=ArenaPreset.Classic)
         {
             Root = Models.Node(parent, "Arena", Vector3.zero);
-            Layout=new ArenaLayout(generated,seed,chapter,freight);
+            Layout=new ArenaLayout(generated,seed,chapter,preset);
             var palette=ArenaLayout.Palettes[Layout.Palette];
             float width=Layout.RoadWidth;
             Models.VisualOnly(Models.Block(Root,"Terrain",new Vector3(0,-.18f,0),92,.35f,92,palette.Ground));
@@ -56,8 +56,10 @@ namespace Zone04
             }
 
             if(Layout.IsFreight) BuildFreightTracks();
+            if(Layout.Preset==ArenaPreset.Dam) DistrictModels.BuildDam(Root);
             foreach(ArenaLayout.Cover cover in Layout.Covers)
                 AddCover(cover);
+            DistrictModels.BuildJunctions(Root,this);
         }
 
         private void BuildFreightTracks()
@@ -85,10 +87,11 @@ namespace Zone04
             var area=new Rect(x-(rotated?depth:width)/2,z-(rotated?width:depth)/2,
                 rotated?depth:width,rotated?width:depth);
             obstacles.Add(area);
-            if(height>=1.9f && (kind<ArenaLayout.OriginalCoverCount || Layout.IsFreight && kind==23)) phoneWalls.Add(area);
+            if(height>=1.9f && (kind<ArenaLayout.OriginalCoverCount || kind==23 || kind==25 || kind==27)) phoneWalls.Add(area);
             Models.Block(root,"Main body",new Vector3(0,height/2,0),width,height,depth,definition.Color);
             Models.VisualOnly(Models.Block(root,"Lower trim",new Vector3(0,.16f,0),width+.035f,.17f,depth+.045f,"526671"));
-            if(kind>=ArenaLayout.OriginalCoverCount) DetailLandmark(root,kind,width,depth,height);
+            if(kind>=24) DistrictModels.DetailDamCover(root,kind,width,depth,height);
+            else if(kind>=ArenaLayout.OriginalCoverCount) DetailLandmark(root,kind,width,depth,height);
             else if(kind>=6) DetailCover(root,kind,width,depth,height);
             if (kind==0 || kind==2)
             {

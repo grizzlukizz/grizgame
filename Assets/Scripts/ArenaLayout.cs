@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace Zone04
 {
+    internal enum ArenaPreset { Classic, Freight, Dam }
+
     internal sealed class ArenaLayout
     {
         internal readonly struct Cover
@@ -39,7 +41,9 @@ namespace Zone04
             ("Transit shelter",3.80f,2.05f,2.10f,"587D89"), ("Water tank",3.30f,2.50f,1.69f,"698D98"),
             ("Site office",4.70f,2.80f,2.24f,"8F747E"), ("Radio trailer",3.80f,2.30f,2.08f,"748C60"),
             ("Freight wagon",7.0f,2.42f,2.45f,"8C6470"), ("Loading dock",5.20f,3.8f,1.14f,"657986"),
-            ("Cable drums",4.40f,2.35f,1.56f,"826C59"), ("Weigh station",4.0f,2.78f,2.36f,"468685")
+            ("Cable drums",4.40f,2.35f,1.56f,"826C59"), ("Weigh station",4.0f,2.78f,2.36f,"468685"),
+            ("Pump housing",4.5f,3.0f,2.55f,"4F7884"), ("Flood controls",3.6f,2.7f,2.15f,"566F88"),
+            ("Spillway divider",5.3f,1.35f,1.02f,"789AA8"), ("Service tower",3.4f,3.0f,2.80f,"7D8077")
         };
 
         internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
@@ -47,7 +51,8 @@ namespace Zone04
             ("607F7A","556984","7E9EAD","B8E4E8"),
             ("9F8460","706779","C2A888","FFE1A2"),
             ("707C9B","5D6488","8696B6","DDE8FD"),
-            ("829C65","566B6F","B9B692","F5DA9C")
+            ("829C65","566B6F","B9B692","F5DA9C"),
+            ("4E656E","40566B","637E89","C1D3D7")
         };
 
         private static readonly string[] Schemes = {
@@ -60,17 +65,37 @@ namespace Zone04
 
         public readonly string Name;
         public readonly int Seed, Palette;
-        public readonly bool IsFreight;
+        public readonly ArenaPreset Preset;
+        public bool IsFreight => Preset==ArenaPreset.Freight;
         public readonly float[] Vertical, Horizontal;
         public readonly float RoadWidth;
         public readonly List<Cover> Covers = new();
         public readonly List<(float X,float Z,int Ammo,int Healing,int Points)> Caches = new();
 
-        public ArenaLayout(bool generated,int seed,int chapter=-1,bool freight=false)
+        public ArenaLayout(bool generated,int seed,int chapter=-1,ArenaPreset preset=ArenaPreset.Classic)
         {
             Seed=seed;
-            IsFreight=freight;
-            if(freight)
+            Preset=preset;
+            if(preset==ArenaPreset.Dam)
+            {
+                Name="Дамба Маяка";
+                Palette=5;
+                RoadWidth=5.1f;
+                Vertical=new[]{-31f,-17f,17f,31f};
+                Horizontal=new[]{-27f,0,27};
+                Covers.AddRange(new[]{
+                    new Cover(-24,17,26,true),new Cover(24,18,26,true),new Cover(-24,-17,26,true),new Cover(24,-18,26,true),
+                    new Cover(-11,18,24,false),new Cover(11,-18,24,false),new Cover(11,18,25,true),new Cover(-11,-18,25,true),
+                    new Cover(-37,15,27,false),new Cover(37,-15,27,false),new Cover(-37,-19,7,false),new Cover(37,19,7,true),
+                    new Cover(-23,33,24,true),new Cover(23,-34,24,true),new Cover(8,36,26,false),new Cover(-8,-36,26,false),
+                    new Cover(32,34,17,false),new Cover(-32,-34,17,true)
+                });
+                Caches.AddRange(new (float,float,int,int,int)[]{
+                    (-23,-1,42,0,0),(23,1,25,24,0),(-38,32,14,0,230),(4,39,50,0,0),(3,-33,17,28,0),(39,34,25,0,80)
+                });
+                return;
+            }
+            if(IsFreight)
             {
                 Name="Грузовой терминал";
                 Palette=2;
@@ -131,7 +156,7 @@ namespace Zone04
 
             int scheme=rng.Next(Schemes.Length);
             Name=Schemes[scheme];
-            Palette=rng.Next(Palettes.Length);
+            Palette=rng.Next(5);
             RoadWidth=4.3f+rng.Next(6)*.36f;
             Vertical=Jitter(rng,scheme switch {
                 0=>new[]{-29f,0,29},1=>new[]{-30f,-11,11,30},

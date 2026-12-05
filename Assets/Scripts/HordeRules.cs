@@ -4,7 +4,7 @@ namespace Zone04
 {
     internal enum EnemyKind {
         Walker, Runner, Armored, Spitter, Caller, Boss, Charger, Bloater, Regenerator,
-        Crawler, Warden, SplitSpitter, Berserker, Medic, Breaker
+        Crawler, Warden, SplitSpitter, Berserker, Medic, Breaker, Overseer
     }
 
     internal enum WavePattern { Standard, Swarm, Armor, Acid, Volatile, Regrowth, Guard, Frenzy, Support, Quake }
@@ -37,14 +37,16 @@ namespace Zone04
             }
         }
 
+        public static bool IsBoss(EnemyKind kind) => kind is EnemyKind.Boss or EnemyKind.Overseer;
+
         public static bool IsElite(EnemyKind kind) =>
-            kind==EnemyKind.Armored || kind==EnemyKind.Warden || kind==EnemyKind.Boss ||
+            kind==EnemyKind.Armored || kind==EnemyKind.Warden || IsBoss(kind) ||
             kind==EnemyKind.Regenerator || kind==EnemyKind.Berserker || kind==EnemyKind.Charger ||
             kind==EnemyKind.Medic || kind==EnemyKind.Breaker;
 
         public static EnemyKind Select(int wave,int pending,WavePattern pattern,float roll)
         {
-            if(wave%5==0 && pending==1) return EnemyKind.Boss;
+            if(wave%5==0 && pending==1) return wave%15==0?EnemyKind.Overseer:EnemyKind.Boss;
             if(roll<.46f)
             {
                 switch(pattern)

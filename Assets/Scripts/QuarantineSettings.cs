@@ -30,6 +30,7 @@ namespace Zone04
             cameraLead=PlayerPrefs.GetInt("Zone04.CameraLead",1)==1;
             drawShadows=PlayerPrefs.GetInt("Zone04.Shadows",1)==1;
             ambienceVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("Zone04.Ambience",.28f));
+            musicVolume=Mathf.Clamp01(PlayerPrefs.GetFloat("Zone04.Music",.44f));
             for(int i=0;i<bindings.Count;i++)
             {
                 var action=(GameAction)i;
@@ -134,6 +135,7 @@ namespace Zone04
         {
             volume=VolumeSlider(x,y+183,"Выстрелы и эффекты",volume,"Zone04.Volume");
             ambienceVolume=VolumeSlider(x,y+245,"Фон района",ambienceVolume,"Zone04.Ambience");
+            musicVolume=VolumeSlider(x,y+307,"Музыка",musicVolume,"Zone04.Music");
         }
 
         private float VolumeSlider(float x,float y,string title,float previous,string key)

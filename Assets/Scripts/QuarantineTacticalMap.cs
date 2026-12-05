@@ -102,13 +102,14 @@ namespace Zone04
             foreach(Enemy enemy in enemies)
             {
                 bool elite=HordeRules.IsElite(enemy.Kind);
-                MarkMap(area,enemy.Position,(enemy.Kind==EnemyKind.Boss?5:3)*scale,
+                MarkMap(area,enemy.Position,(HordeRules.IsBoss(enemy.Kind)?5:3)*scale,
                     hunt && elite?ContractGreen:elite?BlastWarning:EnemyMarker);
             }
 
             if(extraction!=null && extraction.Open) MarkMap(area,evacuationPoint,7*scale,Mint);
             DrawPhoneOnMap(area,scale);
             DrawStoryMap(area,scale);
+            DrawWatchMap(area,scale);
             DrawContractMap(area,scale);
 
             if(waypoint.HasValue)
@@ -155,6 +156,7 @@ namespace Zone04
             MapLegend(legendX,y+207,SupplyColor,"Припасы");
             MapLegend(legendX,y+235,PhoneColor,"Таксофон");
             if(story!=null) MapLegend(legendX,y+263,StoryViolet,"Цель миссии");
+            else if(watch!=null) MapLegend(legendX,y+263,WatchColor,"Цель дозора");
             else if(extraction!=null && extraction.Open) MapLegend(legendX,y+263,Mint,"Эвакуация");
             else if(fieldContract!=null) MapLegend(legendX,y+263,ContractGreen,"Контракт");
             MapLegend(legendX,y+291,fieldContract?.Kind==ContractKind.Hunt?ContractGreen:BlastWarning,"Элитные враги");

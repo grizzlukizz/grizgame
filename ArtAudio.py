@@ -39,6 +39,56 @@ def impact():
         yield struck * min(1, i / 6) * math.exp(-time * 58)
 
 
+def cue(pitches, duration, volume):
+    rate = 16000
+    tones = len(pitches)
+    for i in range(round(rate * duration)):
+        t = i / rate
+        value = 0
+        for j, frequency in enumerate(pitches):
+            local = t - j * duration / (tones + 2)
+            if local < 0:
+                continue
+            envelope = min(1, local * 130) * math.exp(-local * 9)
+            phase = math.tau * frequency * local
+            value += envelope * (.72 * math.sin(phase) + .21 * math.sin(phase * 2.006))
+        yield value * min(1, max(0, (duration - t) * 90)) * volume
+
+
+def arc():
+    rate = 22050
+    rng = random.Random(52048)
+    last = 0
+    for i in range(round(rate * .21)):
+        t = i / rate
+        raw = rng.uniform(-1, 1)
+        last += (raw - last) * .53
+        phase = math.tau * (160 * t + 5.3 * (1 - math.exp(-47 * t)))
+        phase_high = math.tau * (820 * t + 7 * (1 - math.exp(-28 * t)))
+        shape = min(1, t * 190) * math.exp(-17 * t) * min(1, (.21 - t) * 85)
+        yield (.48 * last + .23 * math.sin(phase) + .11 * math.sin(phase_high)) * shape
+
+
+def step(seed, frequency):
+    rate = 16000
+    rng = random.Random(seed)
+    pressure = 0
+    duration = .14
+    for i in range(round(rate * duration)):
+        t = i / rate
+        raw = rng.uniform(-1, 1)
+        pressure += (raw - pressure) * .19
+        sole = .58 * pressure + .25 * math.sin(math.tau * frequency * t)
+        envelope = min(1, t * 160) * math.exp(-t * 27) * min(1, (duration - t) * 55)
+        yield sole * envelope
+
+
 if __name__ == "__main__":
     export("district", 11025, district())
     export("impact", 22050, impact())
+    export("relay", 16000, cue((439, 585, 732), .43, .28))
+    export("warden", 16000, cue((79, 91, 67), .75, .40))
+    export("success", 16000, cue((294, 440, 523, 587), .94, .24))
+    export("arc", 22050, arc())
+    export("step_a", 16000, step(916, 91))
+    export("step_b", 16000, step(389, 104))

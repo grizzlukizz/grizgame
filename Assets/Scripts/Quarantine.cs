@@ -6,7 +6,7 @@ namespace Zone04
     public sealed partial class Quarantine : MonoBehaviour
     {
         private enum ScreenState { Title, Briefing, Playing, Pause, Defeat, Victory, Settings, TacticalMap }
-        private enum ShotVisual { Tracer, Acid, Pulse, Frost, Rivet, Flare }
+        private enum ShotVisual { Tracer, Acid, Pulse, Frost, Rivet, Flare, Arc }
 
         private sealed class Enemy
         {
@@ -77,7 +77,9 @@ namespace Zone04
             new("Криокарабин",12,1,28,.31f,1.68f,51,29,visual:ShotVisual.Frost),
             new("Гвоздомёт «Клёпка»",14,1,39,.32f,1.42f,47,24,visual:ShotVisual.Rivet),
             new("Сигнальный пистолет",3,1,48,.67f,1.55f,26,18,visual:ShotVisual.Flare),
-            new("Автодробовик",10,5,11,.32f,2.13f,39,13,spread:.074f)
+            new("Автодробовик",10,5,11,.32f,2.13f,39,13,spread:.074f),
+            new("Электровинтовка «Дуга»",8,1,44,.53f,1.72f,54,24,visual:ShotVisual.Arc),
+            new("Разведочный ПП",26,1,19,.25f,1.15f,48,25,burst:2)
         };
         private Camera view;
         private AudioSource audioPlayer;
@@ -90,11 +92,11 @@ namespace Zone04
         private readonly Stack<ActorModel>[] enemyModels=new Stack<ActorModel>[EnemyStats.Length];
         private int idleEnemyModels;
         private readonly List<Projectile> shots=new();
-        private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new(),new(),new()};
+        private readonly Stack<Projectile>[] shotPools={new(),new(),new(),new(),new(),new(),new()};
         private readonly List<Vector2> reinforcements=new();
         private readonly List<Supply> supplies=new();
         private ScreenState state;
-        private bool generated, extractionEnabled;
+        private bool generated;
         private WavePattern wavePattern;
         private int burstRemaining;
         private int projectilesFired, projectilesHit, contractsWon;
@@ -110,7 +112,7 @@ namespace Zone04
         private float hp, spawnTimer, rest, shotTimer, reloadTimer, elapsed, dashReady, dashTime;
         private float speed, armor, dashCooldown, bodyYaw, aimYaw, recoil;
         private int ActiveEnemyLimit => story!=null ? 8+3*story.Current.Pressure+2*difficulty
-            : extraction!=null && extraction.Open ? 34 : HordeRules.ActiveLimit(wave,difficulty);
+            : watch!=null?18+wave+difficulty*3 : extraction!=null && extraction.Open ? 34 : HordeRules.ActiveLimit(wave,difficulty);
         private int MagazineCapacity => CapacityFor(ActiveWeapon);
         private float ReloadDuration => Weapons[ActiveWeapon].Reload * (quickHands ? .74f : 1) *
             (1-economy.Tier(ActiveWeapon)*.05f);
@@ -147,7 +149,7 @@ namespace Zone04
             campaignCompleted=Mathf.Clamp(PlayerPrefs.GetInt("Zone04.CampaignCompleted"),0,SignalMission.ChapterCount);
             difficulty=Mathf.Clamp(PlayerPrefs.GetInt("Zone04.Difficulty",1),0,2);
             showMap=PlayerPrefs.GetInt("Zone04.Map",1)==1;
-            extractionEnabled=PlayerPrefs.GetInt("Zone04.Extraction",0)==1;
+            selectedMode=(MatchMode)Mathf.Clamp(PlayerPrefs.GetInt("Zone04.MatchMode",PlayerPrefs.GetInt("Zone04.Extraction",0)),0,2);
             volume=Mathf.Clamp01(PlayerPrefs.GetFloat("Zone04.Volume",.6f));
             if (PlayerPrefs.HasKey("Zone04.Fullscreen"))
                 Screen.fullScreenMode=PlayerPrefs.GetInt("Zone04.Fullscreen")==1
@@ -166,7 +168,7 @@ namespace Zone04
             view.transform.rotation=Quaternion.Euler(59,0,0);
             sun=new GameObject("Sun").AddComponent<Light>();
             sun.type=LightType.Directional;
-            StartMatch(true);
+            StartMatch(true,backdrop:true);
             Spawn(EnemyKind.Walker,new Vector2(3,-1));
             Spawn(EnemyKind.Armored,new Vector2(7,1));
             Spawn(EnemyKind.Runner,new Vector2(5,-4));
@@ -202,10 +204,10 @@ namespace Zone04
         private void RetryMatch()
         {
             if(story!=null) StartStory(story.ChapterIndex);
-            else StartMatch(generated,map.Layout.Seed,freight:map.Layout.IsFreight);
+            else StartMatch(generated,map.Layout.Seed,preset:map.Layout.Preset);
         }
 
-        private void StartMatch(bool randomMap,int? fixedSeed=null,int chapter=-1,bool freight=false)
+        private void StartMatch(bool randomMap,int? fixedSeed=null,int chapter=-1,ArenaPreset preset=ArenaPreset.Classic,bool backdrop=false)
         {
             if (arenaContents!=null)
             {
@@ -213,9 +215,10 @@ namespace Zone04
                 Destroy(arenaContents.gameObject);
             }
             arenaContents=Models.Node(null,"Match",Vector3.zero);
-            int seed=fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):freight?ArenaLayout.FreightSeed:0);
-            map=new QuarantineMap(arenaContents,randomMap,seed,chapter,freight);
-            ApplyDistrictLight();
+            int seed=fixedSeed ?? (randomMap?Random.Range(1,int.MaxValue):preset switch {
+                ArenaPreset.Freight=>ArenaLayout.FreightSeed, ArenaPreset.Dam=>13829, _=>0
+            });
+            map=new QuarantineMap(arenaContents,randomMap,seed,chapter,preset);
             ClearMapBackground();
             ClearCombatEffects();
             player=new ActorModel(arenaContents,"Scout",0,true);
@@ -223,7 +226,8 @@ namespace Zone04
             player.Equip(ActiveWeapon);
             generated=randomMap;
             story=chapter>=0 ? new SignalMission(chapter) : null;
-            extraction=story==null && extractionEnabled ? new ExtractionMission() : null;
+            watch=null;
+            extraction=story==null && !backdrop && selectedMode==MatchMode.Evacuation?new ExtractionMission():null;
             raidTimer=hurtFlash=fallTime=0;
             suppressShotUntilRelease=true;
             enemies.Clear(); shots.Clear(); supplies.Clear();
@@ -257,6 +261,8 @@ namespace Zone04
             notice=""; noticeUntil=0;
             state=ScreenState.Playing;
             if(story!=null) SetupStory();
+            else if(!backdrop && selectedMode==MatchMode.NightWatch) SetupWatch();
+            ApplyDistrictLight();
             FocusCamera(position,true);
         }
 
@@ -270,7 +276,8 @@ namespace Zone04
                 if (Input.GetKeyDown(KeyCode.Alpha1)) StartMatch(false);
                 else if (Input.GetKeyDown(KeyCode.Alpha2)) StartGenerated();
                 else if (Input.GetKeyDown(KeyCode.Alpha3)) OpenCampaign();
-                else if (Input.GetKeyDown(KeyCode.Alpha4)) StartMatch(false,freight:true);
+                else if (Input.GetKeyDown(KeyCode.Alpha4)) StartMatch(false,preset:ArenaPreset.Freight);
+                else if (Input.GetKeyDown(KeyCode.Alpha5)) StartMatch(false,preset:ArenaPreset.Dam);
             }
             else if (state==ScreenState.Briefing)
             {
@@ -311,6 +318,7 @@ namespace Zone04
             }
             if(state!=ScreenState.Playing) dashQueuedUntil=0;
             UpdateAmbience();
+            UpdateScore();
             Cursor.visible=state!=ScreenState.Playing;
             view.orthographicSize=state==ScreenState.Title || state==ScreenState.Briefing ||
                 (state==ScreenState.Settings && settingsBack==ScreenState.Title) ? 11 : 14;
@@ -395,6 +403,7 @@ namespace Zone04
             else
             {
                 position=map.Move(position,key*6.4f*speed*dt,.37f);
+                Footstep(true,position,(position-previous).sqrMagnitude);
             }
             if(dt>0) playerVelocity=Vector2.Lerp(playerVelocity,(position-previous)/dt,Mathf.Clamp01(dt*14));
             FocusCamera(position);
@@ -413,7 +422,7 @@ namespace Zone04
             if ((burstRemaining>0 || Input.GetMouseButton(0)) && !suppressShotUntilRelease && !dashing &&
                 reloadTimer<=0 && shotTimer<=0)
                 TryFire();
-            if (ActionPressed(GameAction.Use) && !InteractStory() && !UseStoryLog() && !UseFieldCache())
+            if (ActionPressed(GameAction.Use) && !InteractStory() && !InteractWatch() && !UseStoryLog() && !UseFieldCache())
             {
                 Station station=NearbyStation();
                 if(NearPhone()) AnswerPhone();
@@ -425,12 +434,14 @@ namespace Zone04
             float reloadPose=reloadTimer>0 ? Mathf.Sin(Mathf.PI*reloadTimer/ReloadDuration) : 0;
             player.Animate(dt,Mathf.Clamp01((position-previous).magnitude/(dt*6.4f+.001f)),bodyYaw,aimYaw,dashPose,0,recoil,reloadPose);
             if(story!=null) UpdateStoryThreats(dt);
+            else if(watch!=null) UpdateWatchThreats(dt);
             else UpdateWave(dt);
             UpdateShots(dt);
             if (state!=ScreenState.Playing) return;
             UpdateEnemies(dt);
             if(state!=ScreenState.Playing) return;
             if(story!=null) AdvanceStory(dt);
+            else if(watch!=null) AdvanceWatch(dt);
             else UpdateFieldContract(dt);
             if(extraction!=null && extraction.Open)
             {
@@ -440,7 +451,7 @@ namespace Zone04
                     state=ScreenState.Victory;
                     if(RunRecords.RecordArena(CurrentArenaKey(),true,Mathf.CeilToInt(elapsed))) PlayerPrefs.Save();
                     SaveBest();
-                    Sound("wave");
+                    Sound("success",.8f);
                     return;
                 }
             }
@@ -490,7 +501,7 @@ namespace Zone04
             burstRemaining--;
             Magazine--;
             string sound=w.Visual switch {
-                ShotVisual.Frost=>"frost", ShotVisual.Pulse=>"pulse", ShotVisual.Flare=>"scatter",
+                ShotVisual.Frost=>"frost", ShotVisual.Pulse=>"pulse", ShotVisual.Flare=>"scatter", ShotVisual.Arc=>"arc",
                 ShotVisual.Rivet=>"shot", _=>w.Pellets>1?"scatter":w.Burst>1?"burst":"shot"
             };
             Sound(sound,.8f);
@@ -526,6 +537,7 @@ namespace Zone04
                     ShotVisual.Frost=>(.072f,.072f,.26f,"ADE5FF"),
                     ShotVisual.Rivet=>(.072f,.072f,.26f,"BEE3F5"),
                     ShotVisual.Flare=>(.20f,.18f,.34f,"FF8959"),
+                    ShotVisual.Arc=>(.10f,.10f,.34f,"A4CAFF"),
                     _=>(.072f,.072f,.26f,"FFE6A1")
                 };
                 Transform model=Models.Block(arenaContents,visual.ToString(),Vector3.zero,width,height,length,color);
@@ -609,6 +621,8 @@ namespace Zone04
                         ApplyBulletHit(target,shot.Damage,hitsArmor);
                         if(shot.Visual==ShotVisual.Flare)
                             FlareImpact(shot,shot.Position+delta*stop,target);
+                        else if(shot.Visual==ShotVisual.Arc)
+                            ChainArc(target,shot.Damage);
                         else if(shot.Visual==ShotVisual.Rivet && hitsArmor)
                             target.Armor=Mathf.Max(0,target.Armor-shot.Damage*.45f);
                         if(!shot.Penetrates) return false;
@@ -720,6 +734,7 @@ namespace Zone04
                 EnemyKind kind=HordeRules.Select(wave,remaining,wavePattern,Random.value);
                 if(!FindSpawn(out Vector2 point)) {spawnTimer=.12f;return;}
                 Spawn(kind,point);
+                if(kind==EnemyKind.Overseer) Sound("warden",.82f);
                 remaining--;
                 spawnTimer=HordeRules.SpawnInterval(wave,difficulty,wavePattern);
             }
@@ -827,7 +842,7 @@ namespace Zone04
             (1,2.6f,.40f),(.62f,4.9f,.35f),(1.55f,2.05f,.49f),(.84f,2.62f,.41f),(1.02f,2.54f,.42f),
             (6.7f,3.36f,.69f),(1.18f,3.7f,.51f),(1.20f,3f,.53f),(1.32f,2.8f,.43f),
             (.58f,4.4f,.34f),(1.76f,2.45f,.62f),(.99f,2.58f,.45f),(1.40f,3.0f,.50f),
-            (1.13f,2.45f,.43f),(1.95f,2.45f,.59f)
+            (1.13f,2.45f,.43f),(1.95f,2.45f,.59f),(5.5f,2.70f,.68f)
         };
 
         private void Spawn(EnemyKind kind,Vector2 point)
@@ -839,7 +854,7 @@ namespace Zone04
                 Hp=(31+wave*4.5f)*(.88f+difficulty*.24f)*stats.Health,
                 Speed=stats.Speed*(.93f+.115f*difficulty),Radius=stats.Radius };
             e.MaxHp=e.Hp;
-            e.Armor=e.Hp*(kind==EnemyKind.Armored?.45f:kind==EnemyKind.Warden?.95f:0);
+            e.Armor=e.Hp*(kind==EnemyKind.Armored?.45f:kind==EnemyKind.Warden?.95f:kind==EnemyKind.Overseer?.29f:0);
             Stack<ActorModel> pool=enemyModels[variant];
             if(pool!=null && pool.TryPop(out ActorModel model))
             {
@@ -863,7 +878,9 @@ namespace Zone04
                 Vector2 toPlayer=position-e.Position;
                 float gap=toPlayer.magnitude;
                 bool enraged=e.Kind==EnemyKind.Berserker && e.Hp<=e.MaxHp*.5f;
-                float mobility=(elapsed<e.SlowUntil?.62f:1)*(enraged?1.65f:1)*phoneSignal.ZombieSpeed;
+                bool overseer=e.Kind==EnemyKind.Overseer;
+                float pace=enraged?1.65f:overseer && e.Hp<=e.MaxHp*.5f?1.26f:1;
+                float mobility=(elapsed<e.SlowUntil?.62f:1)*pace*phoneSignal.ZombieSpeed;
                 float moveSpeed=e.Speed*mobility;
                 float reach=e.Kind==EnemyKind.Boss?2.2f:e.Kind==EnemyKind.Warden?1.28f:1.08f;
                 bool split=e.Kind==EnemyKind.SplitSpitter;
@@ -873,9 +890,9 @@ namespace Zone04
                 if(e.Kind==EnemyKind.Regenerator && elapsed>=e.RecoverAt)
                     e.Hp=Mathf.Min(e.MaxHp,e.Hp+e.MaxHp*.15f*dt);
                 bool volatileEnemy=e.Kind==EnemyKind.Bloater;
-                bool breaker=e.Kind==EnemyKind.Breaker;
+                bool breaker=e.Kind==EnemyKind.Breaker || overseer;
                 bool medic=e.Kind==EnemyKind.Medic;
-                float attackRange=ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:breaker?ShockRadius:reach;
+                float attackRange=ranged?10:canCall?8:charging?6.3f:volatileEnemy?2.6f:breaker?ShockRadiusFor(e):reach;
                 bool needsSight=gap<=attackRange || (ranged && gap<13) || CanFlank(e.Kind,gap);
                 bool? clear=needsSight && e.Charge<=0 && e.Windup<=0
                     ? map.FirstCover(e.Position,position)>=1 : (bool?)null;
@@ -921,7 +938,7 @@ namespace Zone04
                         }
                         else if(breaker)
                         {
-                            e.Cooldown=3.15f;
+                            e.Cooldown=overseer?2.45f:3.15f;
                             Shockwave(e,gap);
                         }
                         else if(charging)
@@ -961,8 +978,8 @@ namespace Zone04
                 else if(e.Cooldown<=0 && gap<=attackRange && clear==true
                     && (!charging || gap<=reach || OpenCharge(e,toPlayer/gap,gap,reach)))
                 {
-                    e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:breaker?ShockWindup:.29f;
-                    if(breaker) e.Model.ShowAreaWarning(ShockRadius,"FFA866");
+                    e.Windup=ranged?.58f:canCall?.72f:charging?.59f:volatileEnemy?.88f:breaker?ShockTimeFor(e):.29f;
+                    if(breaker) e.Model.ShowAreaWarning(ShockRadiusFor(e),overseer?"A5D1FF":"FFA866");
                     e.Aim=AttackAim(e,toPlayer,gap,ranged,charging,reach);
                     e.HasReposition=false;
                     e.RepositionUntil=0;
@@ -988,6 +1005,7 @@ namespace Zone04
                 {
                     MoveInEnemyGrid(e,previous);
                     e.Model.Root.position=World(e.Position);
+                    Footstep(false,e.Position,displacement.sqrMagnitude);
                 }
                 bool visible=InView(e.Position,.16f);
                 e.Model.Animate(dt,Mathf.Clamp01(displacement.magnitude/(dt*moveSpeed+.001f)),
@@ -1039,8 +1057,9 @@ namespace Zone04
             if(fieldContract!=null)
                 fieldContract.RecordKill(e.Kind,(e.Position-fieldPoint).sqrMagnitude<=
                     FieldContract.ContainmentRadius*FieldContract.ContainmentRadius);
-            bool boss=e.Kind==EnemyKind.Boss;
-            if(boss && story!=null) storyBossDefeated=true;
+            bool boss=HordeRules.IsBoss(e.Kind);
+            if(e.Kind==EnemyKind.Boss && story!=null) storyBossDefeated=true;
+            if(e.Kind==EnemyKind.Overseer && watch!=null) watchBossDefeated=true;
             economy.Credit(boss?450:e.Kind==EnemyKind.Armored || e.Kind==EnemyKind.Charger?85:65);
             if(boss || kills%5==0)
                 Drop(e.Position,boss?64:14,boss?30:0);
@@ -1062,7 +1081,7 @@ namespace Zone04
 
         private void SaveBest()
         {
-            bool changed=story==null && extraction==null && remaining==0 && enemies.Count==0 &&
+            bool changed=story==null && watch==null && extraction==null && remaining==0 && enemies.Count==0 &&
                 RunRecords.RecordArena(CurrentArenaKey(),false,wave);
             if(kills>best)
             {
@@ -1230,6 +1249,7 @@ namespace Zone04
                 DrawStationSigns(scale);
                 DrawPhoneSign(scale);
                 if(story!=null) DrawStoryMarker(scale);
+                else if(watch!=null) DrawObjectiveMarker(WatchTarget,WatchColor,scale,147);
                 else if(HasFieldPoint) DrawObjectiveMarker(fieldPoint,ContractGreen,scale,extraction==null?194:252);
                 else if(extraction!=null && extraction.Open) DrawObjectiveMarker(evacuationPoint,Mint,scale);
                 if(waypoint.HasValue && (waypoint.Value-position).sqrMagnitude>1)
@@ -1266,10 +1286,11 @@ namespace Zone04
             bool hunt=fieldContract?.Kind==ContractKind.Hunt;
             foreach(Enemy e in enemies)
             {
-                bool showHealth=e.Kind==EnemyKind.Boss || e.Hp<e.MaxHp;
+                bool boss=HordeRules.IsBoss(e.Kind);
+                bool showHealth=boss || e.Hp<e.MaxHp;
                 bool huntTarget=hunt && HordeRules.IsElite(e.Kind);
                 if(!showHealth && !huntTarget && e.Windup<=0) continue;
-                Vector2 point=Project(e.Position,e.Kind==EnemyKind.Boss?2.8f:2.1f,scale);
+                Vector2 point=Project(e.Position,boss?2.8f:2.1f,scale);
                 if(point.x<-100||point.x>Screen.width/scale+100||point.y<-100||point.y>Screen.height/scale+100)
                     continue;
                 Color warning=e.Kind switch {
@@ -1279,12 +1300,14 @@ namespace Zone04
                     _=>Gold
                 };
                 if(showHealth)
-                    Meter(new Rect(point.x-(e.Kind==EnemyKind.Boss?38:18),point.y-7,
-                        e.Kind==EnemyKind.Boss?76:36,4),e.Hp/e.MaxHp,
+                    Meter(new Rect(point.x-(boss?38:18),point.y-7,
+                        boss?76:36,4),e.Hp/e.MaxHp,
                         e.Kind==EnemyKind.Regenerator?StoryViolet:EnemyMarker);
                 if(huntTarget)
                     Fill(new Rect(point.x+18,point.y-17,5,5),ContractGreen);
-                if(e.Windup>0 && (e.Healing || e.Kind==EnemyKind.Breaker))
+                if(e.Kind==EnemyKind.Overseer && e.Windup<=0)
+                    GUI.Label(new Rect(point.x-53,point.y-31,110,24),"СМОТРИТЕЛЬ",small);
+                if(e.Windup>0 && (e.Healing || e.Kind is EnemyKind.Breaker or EnemyKind.Overseer))
                 {
                     DrawPackWarning(e,point);
                     continue;
@@ -1340,11 +1363,13 @@ namespace Zone04
                 }
                 GUI.color=old;
             }
-            if(GUI.Button(new Rect(x+32,y+252,440,43),
-                extractionEnabled?"Задача: эвакуация после 5 волн":"Задача: бесконечное выживание",button))
+            string mode=selectedMode switch {
+                MatchMode.Evacuation=>"Эвакуация после 5 волн", MatchMode.NightWatch=>"Ночной дозор", _=>"Бесконечное выживание"
+            };
+            if(GUI.Button(new Rect(x+32,y+252,440,43),"Режим · "+mode,button))
             {
-                extractionEnabled=!extractionEnabled;
-                PlayerPrefs.SetInt("Zone04.Extraction",extractionEnabled?1:0);
+                selectedMode=(MatchMode)(((int)selectedMode+1)%3);
+                PlayerPrefs.SetInt("Zone04.MatchMode",(int)selectedMode);
                 PlayerPrefs.Save();
             }
             GUI.Label(new Rect(x+32,y+303,440,24),"Код карты · оставь пустым для новой",small);
@@ -1378,7 +1403,8 @@ namespace Zone04
                 GUI.Label(new Rect(x+32,y+368,440,24),seedError,small);
             if(GUI.Button(new Rect(x+32,y+403,214,47),"1   Классическая карта",button)) StartMatch(false);
             if(GUI.Button(new Rect(x+258,y+403,214,47),"2   Случайная карта",button)) StartGenerated();
-            if(GUI.Button(new Rect(x+32,y+462,440,47),"4   Грузовой терминал",button)) StartMatch(false,freight:true);
+            if(GUI.Button(new Rect(x+32,y+462,214,47),"4   Грузовой терминал",button)) StartMatch(false,preset:ArenaPreset.Freight);
+            if(GUI.Button(new Rect(x+258,y+462,214,47),"5   Дамба Маяка",button)) StartMatch(false,preset:ArenaPreset.Dam);
             if(GUI.Button(new Rect(x+32,y+518,440,47),"3   Сюжетная кампания",button)) OpenCampaign();
             if(GUI.Button(new Rect(x+32,y+582,214,41),"Настройки",button))
                 OpenSettings();
@@ -1426,6 +1452,7 @@ namespace Zone04
 
             float x=w/2-143;
             if(story!=null) DrawStoryHud(w);
+            else if(watch!=null) DrawWatchHud(w);
             else
             {
                 Panel(new Rect(x,22,286,78),Gold);
@@ -1450,7 +1477,7 @@ namespace Zone04
                     }
                 }
             }
-            float noticeY=story!=null?190:extraction==null?107:181;
+            float noticeY=story!=null?190:watch!=null?123:extraction==null?107:181;
             if(MainRadioVisible && LogRadioVisible) noticeY+=48;
             if(fieldContract!=null)
             {
@@ -1478,14 +1505,14 @@ namespace Zone04
             int nearbyLog=NearbyStoryLog();
             bool fieldNearby=NearFieldCache();
             bool phoneNearby=NearPhone();
-            bool missionNearby=StoryInteractable();
+            bool missionNearby=StoryInteractable() || WatchNearby();
             if(missionNearby || nearbyLog>=0 || fieldNearby || phoneNearby || station!=null || supply!=null)
             {
                 string use=ActionKey(GameAction.Use)+"   ";
                 string extra=supply!=null?"     "+ActionKey(GameAction.Collect)+"  Припасы":"";
                 string hint=use+(supply!=null && supply.Credits>0
                     ? $"Забрать схрон · +{supply.Credits} очков" : "Подобрать припасы");
-                if(missionNearby) hint=use+story.Current.Task+extra;
+                if(missionNearby) hint=use+(story!=null?story.Current.Task:WatchTask())+extra;
                 else if(nearbyLog>=0 || fieldNearby)
                     hint=use+(fieldNearby?(fieldContract.Kind==ContractKind.Patrol?"Отметить точку":"Забрать полевой груз"):"Прослушать радиозапись")+extra;
                 else if(phoneNearby) hint=PhoneHint()+extra;
@@ -1554,15 +1581,16 @@ namespace Zone04
             int seconds=(int)elapsed;
             string summary=story!=null
                 ? $"{seconds/60:00}:{seconds%60:00} · Устранено {kills} · Радиозаписи {storyLogsFound}/{StoryLogCount}"
+                : watch!=null?$"Ночной дозор · {RunRecords.FormatTime(seconds)} · Устранено {kills}"
                 : $"Волна {wave}  ·  Устранено {kills}  ·  Рекорд {best}";
             GUI.Label(new Rect(x+27,y+106,438,27),summary,small);
             string accuracy=projectilesFired==0?"—":((float)projectilesHit/projectilesFired).ToString("P0");
             string metrics="Точность · "+accuracy;
             if(story==null)
             {
-                metrics+="   ·   Контракты · "+contractsWon;
+                if(watch==null) metrics+="   ·   Контракты · "+contractsWon;
                 int record=RunRecords.ArenaBest(CurrentArenaKey());
-                if(record>0) metrics+=extraction==null?$"   ·   Рекорд волн {record}":
+                if(record>0) metrics+=watch==null && extraction==null?$"   ·   Рекорд волн {record}":
                     "   ·   Рекорд "+RunRecords.FormatTime(record);
             }
             GUI.Label(new Rect(x+27,y+134,438,26),metrics,small);
@@ -1584,12 +1612,13 @@ namespace Zone04
                 ReturnToTitle();
         }
 
-        private string CurrentArenaKey() => RunRecords.ArenaKey(generated,map.Layout.IsFreight,extraction!=null,difficulty);
+        private string CurrentArenaKey() => RunRecords.ArenaKey(generated,map.Layout.Preset,
+            watch!=null?MatchMode.NightWatch:extraction!=null?MatchMode.Evacuation:MatchMode.Survival,difficulty);
 
         private void ReturnToTitle()
         {
             SaveBest();
-            StartMatch(generated,freight:map.Layout.IsFreight);
+            StartMatch(generated,preset:map.Layout.Preset,backdrop:true);
             state=ScreenState.Title;
             FocusCamera(position-Vector2.right*4,true);
         }

@@ -19,7 +19,7 @@ namespace Zone04
         private const int MaxReserve=300;
         private const int OriginalRackCount=9;
         private const int OuterRackCount=6;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260,1320,1160,1740};
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260,1320,1160,1740,1780,850};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -49,7 +49,9 @@ namespace Zone04
             }
             AddExpansionRacks(OriginalRackCount,OuterRackCount,phase,map.Layout.Seed ^ 0x714A);
             int lastRack=OriginalRackCount+OuterRackCount;
-            AddExpansionRacks(lastRack,Weapons.Length-lastRack-1,phase+.48f,map.Layout.Seed ^ 0x40017);
+            AddExpansionRacks(lastRack,3,phase+.48f,map.Layout.Seed ^ 0x40017);
+            lastRack+=3;
+            AddExpansionRacks(lastRack,Weapons.Length-lastRack-1,phase+.96f,map.Layout.Seed ^ 0x73C81);
         }
 
         private void AddExpansionRacks(int first,int count,float phase,int seed)
@@ -144,7 +146,7 @@ namespace Zone04
 
         private static string WeaponTrait(int index) => Weapons[index].Visual switch {
             ShotVisual.Rivet=>" · Износ брони", ShotVisual.Flare=>" · Взрыв по площади",
-            ShotVisual.Pulse=>" · Пробитие цели", ShotVisual.Frost=>" · Замедление", _=>""
+            ShotVisual.Arc=>" · Разряд по двум целям", ShotVisual.Pulse=>" · Пробитие цели", ShotVisual.Frost=>" · Замедление", _=>""
         };
 
         private int StationPrice(Station station) => station.Kind switch {

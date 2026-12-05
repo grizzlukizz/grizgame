@@ -4,8 +4,12 @@ namespace Zone04
 {
     internal static class RunRecords
     {
-        public static string ArenaKey(bool generated,bool freight,bool evacuation,int difficulty) =>
-            $"Zone04.Record.{(generated?"generated":freight?"freight":"classic")}.{(evacuation?"evacuation":"survival")}.{difficulty}";
+        public static string ArenaKey(bool generated,ArenaPreset preset,MatchMode mode,int difficulty)
+        {
+            string arena=generated?"generated":preset switch {ArenaPreset.Dam=>"dam",ArenaPreset.Freight=>"freight",_=>"classic"};
+            string rules=mode switch {MatchMode.NightWatch=>"watch",MatchMode.Evacuation=>"evacuation",_=>"survival"};
+            return $"Zone04.Record.{arena}.{rules}.{difficulty}";
+        }
 
         public static int ArenaBest(string key) => PlayerPrefs.GetInt(key);
 
