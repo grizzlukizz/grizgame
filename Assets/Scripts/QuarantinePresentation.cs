@@ -10,7 +10,8 @@ namespace Zone04
             ("4F4051","FFDAB0","9D91A5",1.18f,-57,.92f),
             ("272F48","B8CDFF","8293B3",1.02f,-48,.89f),
             ("3B4D50","F8EABE","A6AB9E",1.21f,-34,1.04f),
-            ("1F3649","C5EEFF","859DAE",1.12f,-61,.88f)
+            ("1F3649","C5EEFF","859DAE",1.12f,-61,.88f),
+            ("3E414A","FFE2B5","A39C97",1.18f,-44,.82f)
         };
         private readonly AudioSource[] positionalVoices=new AudioSource[8];
         private int voiceCursor;

@@ -103,6 +103,18 @@ def pulse_gear():
         yield (.42 * math.sin(phase) + .20 * echo) * min(1, t * 170, (.54 - t) * 55) * math.exp(-t * 6.3)
 
 
+def leap_warning():
+    rate, duration = 16000, .37
+    rng = random.Random(487)
+    pressure = 0
+    for i in range(round(rate * duration)):
+        t = i / rate
+        phase = math.tau * (122 * t + 370 * t * t)
+        pressure += (rng.uniform(-1, 1) - pressure) * .23
+        rough = .40 * math.sin(phase + .36 * math.sin(phase * 2.24)) + .16 * pressure
+        yield rough * min(1, t * 38, (duration - t) * 29) * math.exp(-t * 2.6)
+
+
 if __name__ == "__main__":
     export("district", 11025, district())
     export("impact", 22050, impact())
@@ -116,3 +128,4 @@ if __name__ == "__main__":
     export("gear_pulse", 16000, pulse_gear())
     export("gear_med", 16000, cue((371, 554, 661, 831), .55, .25))
     export("gear_decoy", 16000, cue((1300, 770, 1150), .21, .24))
+    export("leap_warning", 16000, leap_warning())

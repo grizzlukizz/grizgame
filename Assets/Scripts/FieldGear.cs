@@ -96,8 +96,8 @@ namespace Zone04
             if(decoyModel==null)
             {
                 decoyModel=Models.Node(arenaContents,"Decoy beacon",Vector3.zero);
-                Models.Part(decoyModel,"Battery case","cowl",new Vector3(0,.14f,0),new Vector3(.65f,.26f,.58f),"465C64");
-                Models.Block(decoyModel,"Aerial",new Vector3(.23f,.39f,0),.048f,.55f,.054f,"829E9F");
+                Models.Detail(decoyModel,"Battery case","cowl",new Vector3(0,.14f,0),new Vector3(.65f,.26f,.58f),"465C64");
+                Models.DetailBlock(decoyModel,"Aerial",new Vector3(.23f,.39f,0),.048f,.55f,.054f,"829E9F");
                 timeBar=Models.Glow(decoyModel,"Battery indicator",new Vector3(0,.36f,0),new Vector3(.48f,.10f,.13f),"FFD48A",.65f);
             }
             decoyPoint=point;

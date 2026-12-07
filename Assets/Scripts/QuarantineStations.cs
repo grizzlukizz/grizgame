@@ -19,7 +19,7 @@ namespace Zone04
         private const int MaxReserve=300;
         private const int OriginalRackCount=9;
         private const int OuterRackCount=6;
-        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260,1320,1160,1740,1780,850};
+        private static readonly int[] WeaponPrices={0,600,820,1130,1500,1650,990,1280,970,1840,490,870,760,1370,1450,1260,1320,1160,1740,1780,850,1130,1960};
         private readonly List<Station> stations=new();
         private RunEconomy economy;
         private bool plated, quickHands;
@@ -51,7 +51,9 @@ namespace Zone04
             int lastRack=OriginalRackCount+OuterRackCount;
             AddExpansionRacks(lastRack,3,phase+.48f,map.Layout.Seed ^ 0x40017);
             lastRack+=3;
-            AddExpansionRacks(lastRack,Weapons.Length-lastRack-1,phase+.96f,map.Layout.Seed ^ 0x73C81);
+            AddExpansionRacks(lastRack,2,phase+.96f,map.Layout.Seed ^ 0x73C81);
+            lastRack+=2;
+            AddExpansionRacks(lastRack,Weapons.Length-lastRack-1,phase+1.44f,map.Layout.Seed ^ 0x52BA3);
         }
 
         private void AddExpansionRacks(int first,int count,float phase,int seed)
@@ -72,13 +74,14 @@ namespace Zone04
                 StationKind.Power=>"E4B464", StationKind.Armor=>"799BCE", StationKind.Mobility=>"77B6BC",
                 StationKind.Calibration=>"967FBF", _=>"BE8765"
             };
-            Models.Block(stand,"Foot",new Vector3(0,.08f,0),1.24f,.16f,1.08f,"293B4B");
-            Models.Block(stand,"Cabinet",new Vector3(0,.48f,0),1.08f,.75f,.65f,hue);
-            Models.Block(stand,"Console",new Vector3(0,.89f,.05f),1.12f,.16f,.75f,"35495E");
-            Models.Block(stand,"Front plate",new Vector3(0,.51f,.335f),.58f,.35f,.032f,"25374A");
-            Models.VisualOnly(Models.Block(stand,"Status display",new Vector3(0,.562f,.358f),.34f,.106f,.032f,
-                kind==StationKind.Weapon?"86B6C5":"B9DCB1"));
-            Models.VisualOnly(Models.Block(stand,"Front lip",new Vector3(0,.844f,.397f),1.04f,.053f,.089f,hue));
+            Models.DetailBlock(stand,"Foot",new Vector3(0,.08f,0),1.24f,.16f,1.08f,"293B4B");
+            Models.DetailBlock(stand,"Cabinet",new Vector3(0,.48f,0),1.08f,.75f,.65f,hue);
+            Models.Detail(stand,"Console enclosure","cowl",new Vector3(0,.89f,.05f),new Vector3(1.12f,.19f,.75f),"35495E");
+            Models.DetailBlock(stand,"Floor strip",new Vector3(0,.174f,.27f),.94f,.054f,.090f,hue,shadows:false);
+            Models.DetailBlock(stand,"Front plate",new Vector3(0,.51f,.335f),.58f,.35f,.032f,"25374A");
+            Models.DetailBlock(stand,"Status display",new Vector3(0,.562f,.358f),.34f,.106f,.032f,
+                kind==StationKind.Weapon?"86B6C5":"B9DCB1",shadows:false);
+            Models.DetailBlock(stand,"Front lip",new Vector3(0,.844f,.397f),1.04f,.053f,.089f,hue,shadows:false);
             if(kind==StationKind.Weapon)
             {
                 Transform rack=Models.Node(stand,"Weapon display",new Vector3(0,1.08f,.015f));
@@ -89,7 +92,7 @@ namespace Zone04
             else
             {
                 for(int i=-1;i<=1;i++)
-                    Models.Block(stand,"Highlight",new Vector3(i*.24f,1.01f,.11f),.152f,.081f,.47f,hue);
+                    Models.DetailBlock(stand,"Highlight",new Vector3(i*.24f,1.01f,.11f),.152f,.081f,.47f,hue);
             }
             var station=new Station {
                 Kind=kind, Position=at, Weapon=stock,

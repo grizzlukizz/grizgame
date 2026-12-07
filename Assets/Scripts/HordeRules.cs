@@ -4,10 +4,10 @@ namespace Zone04
 {
     internal enum EnemyKind {
         Walker, Runner, Armored, Spitter, Caller, Boss, Charger, Bloater, Regenerator,
-        Crawler, Warden, SplitSpitter, Berserker, Medic, Breaker, Overseer
+        Crawler, Warden, SplitSpitter, Berserker, Medic, Breaker, Overseer, Leaper
     }
 
-    internal enum WavePattern { Standard, Swarm, Armor, Acid, Volatile, Regrowth, Guard, Frenzy, Support, Quake }
+    internal enum WavePattern { Standard, Swarm, Armor, Acid, Volatile, Regrowth, Guard, Frenzy, Support, Quake, Leap }
 
     internal static class HordeRules
     {
@@ -23,7 +23,7 @@ namespace Zone04
         public static WavePattern Pattern(int seed,int wave)
         {
             if(wave<3 || wave%5==0) return WavePattern.Standard;
-            int options=wave>=12?10:wave==11?9:wave>=10?8:wave>=8?7:wave>=6?5:wave>=4?4:2;
+            int options=wave>=12?11:wave==11?9:wave>=10?8:wave>=8?7:wave>=6?5:wave>=4?4:2;
             return (WavePattern)Variant(seed,wave,options);
         }
 
@@ -60,8 +60,10 @@ namespace Zone04
                     case WavePattern.Frenzy: return EnemyKind.Berserker;
                     case WavePattern.Support: return roll<.13f?EnemyKind.Medic:EnemyKind.Runner;
                     case WavePattern.Quake: return roll<.25f?EnemyKind.Breaker:EnemyKind.Armored;
+                    case WavePattern.Leap: return roll<.29f?EnemyKind.Leaper:EnemyKind.Runner;
                 }
             }
+            if(wave>=4 && roll>=.97f) return EnemyKind.Leaper;
             if(wave>=5 && roll>=.84f && roll<.90f) return EnemyKind.Medic;
             if(wave>=4 && roll>=.90f && roll<.97f) return EnemyKind.Breaker;
             if(wave>=10 && roll<.05f) return EnemyKind.Berserker;

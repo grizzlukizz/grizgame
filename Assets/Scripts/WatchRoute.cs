@@ -5,6 +5,22 @@ namespace Zone04
 {
     internal static class WatchRoute
     {
+        public static Vector2 FindEvacuation(QuarantineMap map,Vector2 origin)
+        {
+            var path=new QuarantineNavigation(map,.53f);
+            foreach(float clearance in new[]{3.72f,2.4f,.8f})
+            {
+                foreach(float distance in new[]{17f,12f,23f,8f})
+                for(int i=0;i<36;i++)
+                {
+                    float angle=i*Mathf.PI/18;
+                    Vector2 at=origin+new Vector2(Mathf.Sin(angle),Mathf.Cos(angle))*distance;
+                    if(!map.Blocked(at,clearance) && path.TryGuide(origin,at,.37f,out _)) return at;
+                }
+            }
+            return origin;
+        }
+
         public static bool TryBuild(QuarantineMap map,Vector2[] points)
         {
             var candidates=new List<Vector2>();

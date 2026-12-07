@@ -6,7 +6,7 @@ namespace Zone04
     {
         public static string ArenaKey(bool generated,ArenaPreset preset,MatchMode mode,int difficulty)
         {
-            string arena=generated?"generated":preset switch {ArenaPreset.Dam=>"dam",ArenaPreset.Freight=>"freight",_=>"classic"};
+            string arena=generated?"generated":preset switch {ArenaPreset.Dam=>"dam",ArenaPreset.Freight=>"freight",ArenaPreset.Substation=>"substation",_=>"classic"};
             string rules=mode switch {MatchMode.NightWatch=>"watch",MatchMode.Evacuation=>"evacuation",_=>"survival"};
             return $"Zone04.Record.{arena}.{rules}.{difficulty}";
         }

@@ -112,14 +112,15 @@ namespace Zone04
         private static void Console(Transform root)
         {
             Box(root,"Base",0,.10f,0,1.13f,.18f,.78f,Edges);
-            Box(root,"Electronics",0,.61f,0,.89f,1.08f,.60f,Metal);
+            Models.Detail(root,"Electronics","cowl",new Vector3(0,.61f,0),new Vector3(.89f,1.08f,.60f),Metal);
+            Models.DetailBlock(root,"Console reflector",new Vector3(.27f,.335f,.292f),.122f,.090f,.024f,Amber,shadows:false);
             Box(root,"Display",0,.93f,.31f,.62f,.25f,.055f,Light);
             Box(root,"Controls",0,.65f,.33f,.54f,.096f,.05f,Edges);
         }
 
         private static void Lamp(Transform root,string color)
         {
-            Models.Part(root,"Lamp bracket","barrel",new Vector3(0,.15f,0),new Vector3(.37f,.29f,.37f),Metal);
+            Models.Detail(root,"Lamp bracket","barrel",new Vector3(0,.15f,0),new Vector3(.37f,.29f,.37f),Metal);
             Models.VisualOnly(Models.Part(root,"Lamp lens","helmet",new Vector3(0,.32f,0),new Vector3(.26f,.17f,.26f),color,.64f));
         }
 

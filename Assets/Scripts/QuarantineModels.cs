@@ -31,26 +31,41 @@ namespace Zone04
             return node;
         }
 
-        public static Transform Part(Transform parent, string name, string meshName,
-            Vector3 position, Vector3 size, string hex,float glow=0)
+        public static Transform Part(Transform parent,string name,string meshName,
+            Vector3 position,Vector3 size,string hex,float glow=0)
         {
-            if (!Meshes.TryGetValue(meshName, out Mesh mesh))
-            {
-                GameObject asset = Resources.Load<GameObject>("Models/" + meshName);
-                if (asset == null)
-                    throw new System.InvalidOperationException("Missing model: " + meshName);
-                mesh = asset.GetComponentInChildren<MeshFilter>().sharedMesh;
-                Meshes.Add(meshName, mesh);
-            }
+            Transform pivot=Node(parent,name,position);
+            AddGeometry(pivot,"Mesh",meshName,Vector3.zero,size,hex,glow,true);
+            return pivot;
+        }
 
-            Transform pivot = Node(parent, name, position);
-            Transform geometry = Node(pivot, "Mesh", Vector3.zero);
-            Vector3 bounds = mesh.bounds.size;
-            var scale = new Vector3(size.x/bounds.x, size.y/bounds.y, size.z/bounds.z);
-            geometry.localScale = scale;
-            geometry.localPosition = -Vector3.Scale(mesh.bounds.center, scale);
-            geometry.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = geometry.gameObject.AddComponent<MeshRenderer>();
+        // Fixed details have no separate pivot. They keep the same mesh and appearance.
+        public static void Detail(Transform parent,string name,string meshName,
+            Vector3 position,Vector3 size,string color,bool shadows=true)
+        {
+            AddGeometry(parent,name,meshName,position,size,color,0,shadows);
+        }
+
+        public static void DetailBlock(Transform parent,string name,Vector3 position,
+            float w,float h,float d,string color,bool shadows=true) =>
+            Detail(parent,name,"panel",position,new Vector3(w,h,d),color,shadows);
+
+        private static void AddGeometry(Transform parent,string name,string meshName,
+            Vector3 position,Vector3 size,string shade,float glow,bool shadows)
+        {
+            if(!Meshes.TryGetValue(meshName,out Mesh mesh))
+            {
+                GameObject asset=Resources.Load<GameObject>("Models/"+meshName);
+                if(asset==null) throw new System.InvalidOperationException("Missing model: "+meshName);
+                mesh=asset.GetComponentInChildren<MeshFilter>().sharedMesh;
+                Meshes.Add(meshName,mesh);
+            }
+            Bounds bounds=mesh.bounds;
+            var scale=new Vector3(size.x/bounds.size.x,size.y/bounds.size.y,size.z/bounds.size.z);
+            Transform geometry=Node(parent,name,position-Vector3.Scale(bounds.center,scale));
+            geometry.localScale=scale;
+            geometry.gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;
+            var renderer=geometry.gameObject.AddComponent<MeshRenderer>();
             if(surface==null)
             {
                 surface=Resources.Load<Material>("Surface");
@@ -65,10 +80,14 @@ namespace Zone04
                 glowProperty=Shader.PropertyToID("_Glow");
             }
             renderer.sharedMaterial=surface;
-            paint.SetColor(tintProperty,Tint(hex));
+            paint.SetColor(tintProperty,Tint(shade));
             paint.SetFloat(glowProperty,glow);
             renderer.SetPropertyBlock(paint);
-            return pivot;
+            if(!shadows)
+            {
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+                renderer.receiveShadows=false;
+            }
         }
 
         public static Transform Block(Transform parent, string name, Vector3 position,
@@ -116,12 +135,12 @@ namespace Zone04
         private readonly Transform mutation;
         private static readonly string[] Coats={
             "466845","AB584B","596A79","848C44","855C99","7F3F48","C48544","875545","58468A",
-            "4B665B","465866","577440","984B4F","639887","8A574B","485C75"
+            "4B665B","465866","577440","984B4F","639887","8A574B","485C75","A16F56"
         };
-        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f,.52f,.59f,.89f,1.23f,.99f,1.12f,.78f,.53f,1.10f,1.12f,.72f};
+        private static readonly float[] WeaponLengths={.85f,1.04f,.66f,1.14f,1.08f,1.32f,.93f,1.20f,.98f,1.25f,.52f,.59f,.89f,1.23f,.99f,1.12f,.78f,.53f,1.10f,1.12f,.72f,.68f,1.18f};
         private static readonly string[] WeaponFinishes={
             "5C8890","BD7B4B","7D9B9D","7F9C5D","9A8A55","6675AA","749B83","B06C5D","8573A3","4B9EB5",
-            "8F909C","597A72","A17650","AF8B62","798BAA","82BEC8","D29D57","D07552","8497AA","657CB4","878B66"
+            "8F909C","597A72","A17650","AF8B62","798BAA","82BEC8","D29D57","D07552","8497AA","657CB4","878B66","698C91","6E75A3"
         };
 
         public ActorModel(Transform parent, string name, int variant, bool player)
@@ -129,12 +148,12 @@ namespace Zone04
             human = player;
             this.variant=variant;
             baseScale=variant switch {
-                5=>1.45f, 15=>1.49f, 10=>1.30f, 12=>1.14f, 14=>1.27f, 2 or 6 or 7=>1.17f, 1=>.89f, 9=>.86f, _=>1
+                5=>1.45f, 15=>1.49f, 16=>1.04f, 10=>1.30f, 12=>1.14f, 14=>1.27f, 2 or 6 or 7=>1.17f, 1=>.89f, 9=>.86f, _=>1
             };
             string coat = player ? "327583" : Coats[variant];
             string accent = player ? "76E2DF" : variant switch {
                 3=>"BDEA6B",4=>"FF9ADD",6=>"FFD783",7=>"FFA866",8=>"C9A8FE",
-                9=>"AACBB4",10=>"86B6D9",11=>"D1F079",12=>"F68576",13=>"A2EBC9",14=>"F6B46F",15=>"BEEBFF",_=>"A7C486"
+                9=>"AACBB4",10=>"86B6D9",11=>"D1F079",12=>"F68576",13=>"A2EBC9",14=>"F6B46F",15=>"BEEBFF",16=>"FFC997",_=>"A7C486"
             };
             string dark = player ? "253D48" : variant == 2 ? "404E5C" : "43413B";
             string skin = player ? "B78D68" : variant == 4 ? "C896BB" : "A4B67A";
@@ -142,71 +161,71 @@ namespace Zone04
             Root = Models.Node(parent, name, Vector3.zero);
             Root.localScale=variant==9?new Vector3(1.08f,.59f,1.20f)*baseScale:Vector3.one*baseScale;
             hips = Models.Node(Root, "Pelvis", new Vector3(0,.86f,0));
-            Models.Part(hips,"Belt","torso",Vector3.zero,new Vector3(.53f,.27f,.35f),dark);
+            Models.Detail(hips,"Belt","torso",Vector3.zero,new Vector3(.53f,.27f,.35f),dark);
             torso = Models.Node(hips,"Spine",new Vector3(0,.07f,0));
-            Models.Part(torso,"Jacket","torso",new Vector3(0,.35f,0),new Vector3(.66f,.66f,.38f),coat);
-            Models.Part(torso,player?"Carrier vest":"Torn vest","cowl",new Vector3(0,.395f,.154f),
+            Models.Detail(torso,"Jacket","torso",new Vector3(0,.35f,0),new Vector3(.66f,.66f,.38f),coat);
+            Models.Detail(torso,player?"Carrier vest":"Torn vest","cowl",new Vector3(0,.395f,.154f),
                 new Vector3(.545f,.39f,.16f),dark);
-            Models.Block(torso,"Chest patch",new Vector3(-.15f,.45f,.24f),.12f,.085f,.025f,accent);
+            Models.DetailBlock(torso,"Chest patch",new Vector3(-.15f,.45f,.24f),.12f,.085f,.025f,accent);
             string gear=player?"A4B8AC":variant switch {
                 2 or 5 or 6 or 10=>"687F88",3 or 4 or 7 or 8 or 11=>accent,_=>"5D654D"
             };
-            Models.VisualOnly(Models.Part(torso,player?"Harness plate":"Jacket panel","plate",
-                new Vector3(.105f,.322f,.239f),new Vector3(.185f,.31f,.059f),gear));
-            Models.VisualOnly(Models.Block(hips,"Belt buckle",new Vector3(0,.026f,.178f),.106f,.082f,.047f,gear));
+            Models.Detail(torso,player?"Harness plate":"Jacket panel","plate",
+                new Vector3(.105f,.322f,.239f),new Vector3(.185f,.31f,.059f),gear,shadows:false);
+            Models.DetailBlock(hips,"Belt buckle",new Vector3(0,.026f,.178f),.106f,.082f,.047f,gear,shadows:false);
             if (player || variant == 2 || variant == 5)
             {
-                Models.Block(torso,"Pack",new Vector3(0,.35f,-.25f),.45f,.51f,.235f,dark);
-                Models.Block(torso,"Pack marking",new Vector3(0,.44f,-.375f),.25f,.08f,.025f,accent);
+                Models.DetailBlock(torso,"Pack",new Vector3(0,.35f,-.25f),.45f,.51f,.235f,dark);
+                Models.DetailBlock(torso,"Pack marking",new Vector3(0,.44f,-.375f),.25f,.08f,.025f,accent);
                 if(player)
                 {
-                    Models.Part(torso,"Backpack shell","cowl",new Vector3(0,.342f,-.362f),
+                    Models.Detail(torso,"Backpack shell","cowl",new Vector3(0,.342f,-.362f),
                         new Vector3(.413f,.44f,.14f),"396377");
-                    Models.Block(torso,"Utility radio",new Vector3(-.25f,.42f,-.21f),.17f,.27f,.16f,"6D8690");
-                    Models.Block(torso,"Radio aerial",new Vector3(-.26f,.64f,-.24f),.038f,.28f,.038f,dark);
+                    Models.DetailBlock(torso,"Utility radio",new Vector3(-.25f,.42f,-.21f),.17f,.27f,.16f,"6D8690");
+                    Models.DetailBlock(torso,"Radio aerial",new Vector3(-.26f,.64f,-.24f),.038f,.28f,.038f,dark);
                 }
                 for (int i = -1; i <= 1; i++)
-                    Models.Block(torso,"Pouch",new Vector3(i*.13f,.22f,.235f),.09f,.14f,.065f,coat);
+                    Models.DetailBlock(torso,"Pouch",new Vector3(i*.13f,.22f,.235f),.09f,.14f,.065f,coat);
             }
             head = Models.Node(torso,"Neck",new Vector3(0,.70f,0));
-            Models.Part(head,"Face","head",new Vector3(0,.14f,.005f),new Vector3(.32f,.37f,.31f),skin);
+            Models.Detail(head,"Face","head",new Vector3(0,.14f,.005f),new Vector3(.32f,.37f,.31f),skin);
             if (player || variant == 2)
             {
-                Models.Part(head,"Helmet","helmet",new Vector3(0,.235f,-.025f),new Vector3(.39f,.26f,.37f),dark);
-                Models.Block(head,"Visor",new Vector3(0,.205f,.163f),.30f,.085f,.039f,accent);
-                Models.VisualOnly(Models.Block(head,"Visor bridge",new Vector3(0,.174f,.181f),.113f,.048f,.037f,"536F79"));
-                Models.Block(head,"Radio",new Vector3(-.226f,.29f,-.09f),.032f,.24f,.032f,dark);
+                Models.Detail(head,"Helmet","helmet",new Vector3(0,.235f,-.025f),new Vector3(.39f,.26f,.37f),dark);
+                Models.DetailBlock(head,"Visor",new Vector3(0,.205f,.163f),.30f,.085f,.039f,accent);
+                Models.DetailBlock(head,"Visor bridge",new Vector3(0,.174f,.181f),.113f,.048f,.037f,"536F79",shadows:false);
+                Models.DetailBlock(head,"Radio",new Vector3(-.226f,.29f,-.09f),.032f,.24f,.032f,dark);
             }
             else
             {
-                Models.VisualOnly(Models.Part(head,"Brow","head",new Vector3(0,.205f,.134f),
-                    new Vector3(.275f,.103f,.116f),variant==4?"885F85":"677753"));
-                Models.Block(head,"Jaw",new Vector3(0,.066f,.149f),.18f,.075f,.075f,"694E4E");
+                Models.Detail(head,"Brow","head",new Vector3(0,.205f,.134f),
+                    new Vector3(.275f,.103f,.116f),variant==4?"885F85":"677753",shadows:false);
+                Models.DetailBlock(head,"Jaw",new Vector3(0,.066f,.149f),.18f,.075f,.075f,"694E4E");
                 for (int side = -1; side <= 1; side += 2)
-                    Models.Block(head,"Eye",new Vector3(side*.068f,.17f,.158f),.05f,.036f,.044f,accent);
+                    Models.DetailBlock(head,"Eye",new Vector3(side*.068f,.17f,.158f),.05f,.036f,.044f,accent);
                 if (variant == 6)
                     for(int side=-1; side<=1; side+=2)
-                        Models.Block(head,"Head plate",new Vector3(side*.15f,.22f,.09f),.12f,.19f,.27f,accent);
+                        Models.DetailBlock(head,"Head plate",new Vector3(side*.15f,.22f,.09f),.12f,.19f,.27f,accent);
                 if (variant == 3 || variant == 4)
-                    Models.Part(torso, "Growth", "bush", new Vector3(.07f,.43f,-.20f),
+                    Models.Detail(torso, "Growth", "bush", new Vector3(.07f,.43f,-.20f),
                         new Vector3(.36f,.52f,.29f),accent);
             }
 
             if(variant==10)
             {
-                Models.Part(torso,"Shield","plate",new Vector3(-.09f,.37f,.37f),new Vector3(.86f,1.04f,.16f),"526C85");
-                Models.Part(torso,"Reinforcement","plate",new Vector3(-.09f,.32f,.46f),new Vector3(.53f,.62f,.063f),"66839A");
-                Models.Block(torso,"Shield inset",new Vector3(-.09f,.53f,.44f),.57f,.14f,.035f,accent);
+                Models.Detail(torso,"Shield","plate",new Vector3(-.09f,.37f,.37f),new Vector3(.86f,1.04f,.16f),"526C85");
+                Models.Detail(torso,"Reinforcement","plate",new Vector3(-.09f,.32f,.46f),new Vector3(.53f,.62f,.063f),"66839A");
+                Models.DetailBlock(torso,"Shield inset",new Vector3(-.09f,.53f,.44f),.57f,.14f,.035f,accent);
             }
             if(variant is 0 or 1 or 5 or 6 or 9)
             {
-                Models.VisualOnly(Models.Part(torso,"Back panel","plate",new Vector3(.10f,.36f,-.211f),
-                    new Vector3(.25f,.38f,.085f),gear));
+                Models.Detail(torso,"Back panel","plate",new Vector3(.10f,.36f,-.211f),
+                    new Vector3(.25f,.38f,.085f),gear,shadows:false);
             }
             if(variant==11 || variant==12)
             {
                 for(int side=-1;side<=1;side+=2)
-                    Models.Part(torso,"Growth","bush",new Vector3(side*.28f,.44f,variant==11?.22f:-.21f),
+                    Models.Detail(torso,"Growth","bush",new Vector3(side*.28f,.44f,variant==11?.22f:-.21f),
                         new Vector3(.38f,.48f,.30f),accent);
             }
             if(variant==7 || variant==8)
@@ -215,12 +234,19 @@ namespace Zone04
                     new Vector3(0,.28f,variant==7?.27f:-.23f),
                     variant==7?new Vector3(.66f,.68f,.48f):new Vector3(.42f,.70f,.34f),accent);
                 for(int side=-1;side<=1;side+=2)
-                    Models.Part(torso,"Mutation","helmet",new Vector3(side*.32f,.52f,-.085f),
+                    Models.Detail(torso,"Mutation","helmet",new Vector3(side*.32f,.52f,-.085f),
                         new Vector3(.28f,.33f,.34f),accent);
             }
             if(variant==13) BuildMedicGear(torso,head,accent);
             if(variant==14) BuildBreakerGear(torso,head,accent);
             if(variant==15) BuildOverseerGear(torso,head,accent);
+            if(variant==16)
+            {
+                Models.Detail(torso,"Leaper shoulder cage","cowl",new Vector3(0,.61f,-.135f),
+                    new Vector3(.69f,.197f,.32f),"725953");
+                Models.Detail(head,"Leaper face plating","plate",new Vector3(0,.201f,-.08f),
+                    new Vector3(.29f,.30f,.22f),"8A6A5D");
+            }
             leftArm = Arm(-1, coat, dark, skin, accent);
             rightArm = Arm(1, coat, dark, skin, accent);
             leftLeg = Leg(-1, dark, coat,out leftKnee);
@@ -229,50 +255,50 @@ namespace Zone04
 
         private static void BuildMedicGear(Transform torso,Transform head,string accent)
         {
-            Models.Part(torso,"Medical pack","cowl",new Vector3(0,.41f,-.31f),
+            Models.Detail(torso,"Medical pack","cowl",new Vector3(0,.41f,-.31f),
                 new Vector3(.52f,.59f,.27f),"4D716C");
             for(int side=-1;side<=1;side+=2)
             {
-                Models.Part(torso,"Culture vial","barrel",new Vector3(side*.184f,.63f,-.405f),
+                Models.Detail(torso,"Culture vial","barrel",new Vector3(side*.184f,.63f,-.405f),
                     new Vector3(.165f,.37f,.16f),accent);
-                Models.Part(torso,"Vial clip","barrel",new Vector3(side*.184f,.73f,-.405f),
+                Models.Detail(torso,"Vial clip","barrel",new Vector3(side*.184f,.73f,-.405f),
                     new Vector3(.177f,.075f,.171f),"344B50");
             }
-            Models.Part(head,"Respirator","cowl",new Vector3(0,.08f,.167f),
+            Models.Detail(head,"Respirator","cowl",new Vector3(0,.08f,.167f),
                 new Vector3(.23f,.15f,.14f),"5D827A");
-            Models.VisualOnly(Models.Block(torso,"Medical stripe",new Vector3(0,.414f,-.456f),.31f,.10f,.025f,accent));
+            Models.DetailBlock(torso,"Medical stripe",new Vector3(0,.414f,-.456f),.31f,.10f,.025f,accent,shadows:false);
         }
 
         private static void BuildBreakerGear(Transform torso,Transform head,string accent)
         {
-            Models.Part(torso,"Reinforced collar","cowl",new Vector3(0,.55f,-.02f),
+            Models.Detail(torso,"Reinforced collar","cowl",new Vector3(0,.55f,-.02f),
                 new Vector3(.63f,.17f,.51f),"565662");
             for(int side=-1;side<=1;side+=2)
             {
                 Transform brace=Models.Part(torso,"Impact brace","plate",new Vector3(side*.26f,.49f,-.225f),
                     new Vector3(.25f,.40f,.13f),"8A6F63");
                 brace.localRotation=Quaternion.Euler(0,side*16,-side*17);
-                Models.VisualOnly(Models.Block(torso,"Brace marking",new Vector3(side*.265f,.59f,-.296f),
-                    .16f,.08f,.05f,accent));
+                Models.DetailBlock(torso,"Brace marking",new Vector3(side*.265f,.59f,-.296f),
+                    .16f,.08f,.05f,accent,shadows:false);
             }
-            Models.Part(head,"Caged helmet","helmet",new Vector3(0,.26f,-.025f),
+            Models.Detail(head,"Caged helmet","helmet",new Vector3(0,.26f,-.025f),
                 new Vector3(.44f,.26f,.41f),"514A51");
         }
 
         private static void BuildOverseerGear(Transform torso,Transform head,string accent)
         {
-            Models.Part(head,"Flood crew helmet","helmet",new Vector3(0,.27f,-.03f),
+            Models.Detail(head,"Flood crew helmet","helmet",new Vector3(0,.27f,-.03f),
                 new Vector3(.46f,.28f,.43f),"52677D");
-            Models.Part(head,"Face guard","cowl",new Vector3(0,.126f,.166f),
+            Models.Detail(head,"Face guard","cowl",new Vector3(0,.126f,.166f),
                 new Vector3(.32f,.21f,.17f),"394A65");
             Models.Glow(head,"Helmet window",new Vector3(0,.20f,.248f),new Vector3(.229f,.055f,.036f),accent,.55f);
-            Models.Part(torso,"Breaker vest","plate",new Vector3(0,.372f,.263f),
+            Models.Detail(torso,"Breaker vest","plate",new Vector3(0,.372f,.263f),
                 new Vector3(.61f,.72f,.13f),"768BA3");
-            Models.Part(torso,"Control pack","cowl",new Vector3(0,.38f,-.274f),
+            Models.Detail(torso,"Control pack","cowl",new Vector3(0,.38f,-.274f),
                 new Vector3(.57f,.62f,.34f),"465775");
             for(int side=-1;side<=1;side+=2)
             {
-                Models.Part(torso,"Compression tank","barrel",new Vector3(side*.265f,.43f,-.25f),
+                Models.Detail(torso,"Compression tank","barrel",new Vector3(side*.265f,.43f,-.25f),
                     new Vector3(.183f,.60f,.24f),"8590A2");
                 Models.Glow(torso,"Tank strip",new Vector3(side*.265f,.50f,-.379f),
                     new Vector3(.108f,.29f,.054f),accent,.39f);
@@ -282,28 +308,30 @@ namespace Zone04
         private Transform Arm(int side, string coat, string dark, string skin, string accent)
         {
             Transform arm = Models.Node(torso,"Shoulder",new Vector3(side*.34f,.54f,0));
-            Models.Part(arm,"Upper arm","limb",new Vector3(0,-.17f,0),new Vector3(.23f,.43f,.25f),coat);
+            Models.Detail(arm,"Upper arm","limb",new Vector3(0,-.17f,0),new Vector3(.23f,.43f,.25f),coat);
             Transform shoulder=Models.Part(arm,"Shoulder plate","plate",new Vector3(side*.043f,-.06f,0),
                 new Vector3(.23f,.27f,.18f),human?accent:coat);
             shoulder.localRotation=Quaternion.Euler(90,0,-side*18);
             Transform elbow = Models.Node(arm,"Elbow",new Vector3(0,-.36f,0));
             elbow.localRotation = Quaternion.Euler(human ? -32 : -12,0,0);
             bool guarded=human || variant is 14 or 15;
-            Models.Part(elbow,"Forearm",guarded?"cowl":"limb",new Vector3(0,-.14f,0),
+            Models.Detail(elbow,"Forearm",guarded?"cowl":"limb",new Vector3(0,-.14f,0),
                 guarded?new Vector3(.201f,.31f,.236f):new Vector3(.16f,.29f,.19f),dark);
             if(guarded)
-                Models.VisualOnly(Models.Block(elbow,"Wrist marking",new Vector3(0,-.19f,.104f),.115f,.047f,.035f,accent));
-            Models.Part(elbow,"Hand","head",new Vector3(0,-.305f,.02f),new Vector3(.15f,.18f,.16f),skin);
+                Models.DetailBlock(elbow,"Wrist marking",new Vector3(0,-.19f,.104f),.115f,.047f,.035f,accent,shadows:false);
+            Models.Detail(elbow,"Hand","head",new Vector3(0,-.305f,.02f),new Vector3(.15f,.18f,.16f),skin);
             return arm;
         }
 
         private Transform Leg(int side, string dark, string coat,out Transform knee)
         {
             Transform leg = Models.Node(hips,"Hip",new Vector3(side*.15f,-.067f,0));
-            Models.Part(leg,"Trousers","limb",new Vector3(0,-.21f,0),new Vector3(.244f,.45f,.26f),dark);
+            Models.Detail(leg,"Trousers","limb",new Vector3(0,-.21f,0),new Vector3(.244f,.45f,.26f),dark);
             knee = Models.Node(leg,"Knee",new Vector3(0,-.38f,0));
-            Models.Part(knee,"Greave","limb",new Vector3(0,-.14f,0),new Vector3(.18f,.36f,.18f),coat);
-            Models.Block(knee,"Boot",new Vector3(0,-.32f,.062f),.22f,.18f,.36f,"253138");
+            Models.Detail(knee,"Greave","limb",new Vector3(0,-.14f,0),new Vector3(.18f,.36f,.18f),coat);
+            Models.Detail(knee,"Boot","cowl",new Vector3(0,-.32f,.071f),new Vector3(.23f,.18f,.36f),"263842");
+            Models.DetailBlock(knee,"Heel guard",new Vector3(0,-.316f,-.088f),.175f,.13f,.073f,
+                human?"6C9FA2":variant==16?"C38259":"596B64",shadows:false);
             return leg;
         }
 
@@ -311,10 +339,10 @@ namespace Zone04
         {
             string signal=item switch {GearKind.Decoy=>"FFD48A",GearKind.Medical=>"A0EDB6",_=>"8DDCFF"};
             Transform module=Models.Node(torso,"Field gear",new Vector3(.26f,.39f,-.265f));
-            Models.Part(module,"Module shell","cowl",Vector3.zero,new Vector3(.20f,.30f,.185f),"536A7F");
+            Models.Detail(module,"Module shell","cowl",Vector3.zero,new Vector3(.20f,.30f,.185f),"536A7F");
             Models.Glow(module,"Charge strip",new Vector3(0,.085f,-.093f),new Vector3(.134f,.046f,.024f),signal,.47f);
             if(item==GearKind.Decoy)
-                Models.Block(module,"Antenna",new Vector3(.046f,.197f,-.04f),.027f,.18f,.026f,"97ACB6");
+                Models.DetailBlock(module,"Antenna",new Vector3(.046f,.197f,-.04f),.027f,.18f,.026f,"97ACB6");
         }
 
         public void Equip(int index)
@@ -333,82 +361,84 @@ namespace Zone04
         public static void BuildWeapon(Transform weapon,int index)
         {
             float length=WeaponLengths[index];
+            Models.DetailBlock(weapon,"Fastener rail",new Vector3(.078f,.044f,-length*.104f),
+                .057f,.049f,length*.18f,"9BA6AD",shadows:false);
             if(index>=16)
             {
                 BuildSpecialWeapon(weapon,index,length);
                 return;
             }
-            Models.Part(weapon,"Receiver","cowl",Vector3.zero,new Vector3(.16f,.18f,length*.61f),WeaponFinishes[index]);
-            Models.VisualOnly(Models.Block(weapon,"Action inset",new Vector3(.076f,.025f,-length*.07f),
-                .033f,.058f,length*.21f,"243A45"));
-            Models.VisualOnly(Models.Block(weapon,"Front sight",new Vector3(0,.082f,length*.49f),
-                .041f,.068f,.063f,WeaponFinishes[index]));
+            Models.Detail(weapon,"Receiver","cowl",Vector3.zero,new Vector3(.16f,.18f,length*.61f),WeaponFinishes[index]);
+            Models.DetailBlock(weapon,"Action inset",new Vector3(.076f,.025f,-length*.07f),
+                .033f,.058f,length*.21f,"243A45",shadows:false);
+            Models.DetailBlock(weapon,"Front sight",new Vector3(0,.082f,length*.49f),
+                .041f,.068f,.063f,WeaponFinishes[index],shadows:false);
             if(index!=10)
-                Models.VisualOnly(Models.Block(weapon,"Receiver rail",new Vector3(0,.090f,-length*.025f),
-                    .089f,.032f,length*.38f,"435461"));
+                Models.DetailBlock(weapon,"Receiver rail",new Vector3(0,.090f,-length*.025f),
+                    .089f,.032f,length*.38f,"435461",shadows:false);
             if(index==10)
             {
-                Models.Block(weapon,"Grip",new Vector3(0,-.13f,-.14f),.11f,.24f,.15f,"54484A");
-                Models.Block(weapon,"Cylinder",new Vector3(0,.02f,.028f),.21f,.18f,.19f,"ABB3BD");
+                Models.DetailBlock(weapon,"Grip",new Vector3(0,-.13f,-.14f),.11f,.24f,.15f,"54484A");
+                Models.DetailBlock(weapon,"Cylinder",new Vector3(0,.02f,.028f),.21f,.18f,.19f,"ABB3BD");
             }
             else
             {
-                Models.Part(weapon,"Stock","grip",new Vector3(0,-.026f,-length*.41f),
+                Models.Detail(weapon,"Stock","grip",new Vector3(0,-.026f,-length*.41f),
                     new Vector3(.15f,.20f,length*.25f),"273A44");
-                Models.Block(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,index==11?.27f:.18f,.17f,"353942");
+                Models.DetailBlock(weapon,"Magazine",new Vector3(0,-.14f,.01f),.10f,index==11?.27f:.18f,.17f,"353942");
             }
             Transform muzzle = Models.Part(weapon,"Barrel","barrel", new Vector3(0,.023f,length*.41f),
                 new Vector3(.077f,length*.38f,.077f),"374B56");
             muzzle.localRotation = Quaternion.Euler(90,0,0);
             if (index == 4)
-                Models.Block(weapon,"Belt box",new Vector3(.085f,-.105f,.02f),.22f,.23f,.25f,"886747");
+                Models.DetailBlock(weapon,"Belt box",new Vector3(.085f,-.105f,.02f),.22f,.23f,.25f,"886747");
             if (index == 6)
-                Models.Block(weapon,"Handguard",new Vector3(0,.035f,.26f),.18f,.14f,.29f,"4D756C");
+                Models.DetailBlock(weapon,"Handguard",new Vector3(0,.035f,.26f),.18f,.14f,.29f,"4D756C");
             if (index == 7)
             {
-                Models.Block(weapon,"Pump",new Vector3(0,-.028f,.29f),.18f,.15f,.25f,"634744");
-                Models.Block(weapon,"Tube",new Vector3(0,-.05f,.47f),.06f,.07f,.29f,"536273");
+                Models.DetailBlock(weapon,"Pump",new Vector3(0,-.028f,.29f),.18f,.15f,.25f,"634744");
+                Models.DetailBlock(weapon,"Tube",new Vector3(0,-.05f,.47f),.06f,.07f,.29f,"536273");
             }
             if (index == 8)
             {
-                Models.Block(weapon,"Burst foregrip",new Vector3(0,-.10f,.28f),.12f,.23f,.14f,"4D4968");
-                Models.Block(weapon,"Reinforced stock",new Vector3(0,.037f,-.39f),.155f,.16f,.23f,"73669B");
+                Models.DetailBlock(weapon,"Burst foregrip",new Vector3(0,-.10f,.28f),.12f,.23f,.14f,"4D4968");
+                Models.DetailBlock(weapon,"Reinforced stock",new Vector3(0,.037f,-.39f),.155f,.16f,.23f,"73669B");
             }
             if (index == 9)
             {
-                Models.Block(weapon,"Energy housing",new Vector3(0,.019f,.32f),.20f,.19f,.43f,"466783");
+                Models.DetailBlock(weapon,"Energy housing",new Vector3(0,.019f,.32f),.20f,.19f,.43f,"466783");
                 for(int side=-1;side<=1;side+=2)
-                    Models.VisualOnly(Models.Block(weapon,"Pulse rail",new Vector3(side*.10f,.037f,.35f),.037f,.074f,.38f,"83EAEB"));
+                    Models.DetailBlock(weapon,"Pulse rail",new Vector3(side*.10f,.037f,.35f),.037f,.074f,.38f,"83EAEB",shadows:false);
             }
             if(index==12)
             {
                 for(int side=-1;side<=1;side+=2)
-                    Models.Block(weapon,"Double barrel",new Vector3(side*.055f,.033f,.34f),
+                    Models.DetailBlock(weapon,"Double barrel",new Vector3(side*.055f,.033f,.34f),
                         .065f,.072f,.57f,"526674");
             }
             if(index==14)
-                Models.Block(weapon,"Long magazine",new Vector3(0,-.18f,.03f),.11f,.28f,.20f,"627494");
+                Models.DetailBlock(weapon,"Long magazine",new Vector3(0,-.18f,.03f),.11f,.28f,.20f,"627494");
             if(index==15)
             {
-                Models.Block(weapon,"Cooling sleeve",new Vector3(0,.025f,.34f),.21f,.18f,.42f,"4B6C89");
+                Models.DetailBlock(weapon,"Cooling sleeve",new Vector3(0,.025f,.34f),.21f,.18f,.42f,"4B6C89");
                 for(int side=-1;side<=1;side+=2)
-                    Models.VisualOnly(Models.Block(weapon,"Cold chamber",new Vector3(side*.11f,.04f,.33f),
-                        .031f,.071f,.30f,"C4F7FF"));
+                    Models.DetailBlock(weapon,"Cold chamber",new Vector3(side*.11f,.04f,.33f),
+                        .031f,.071f,.30f,"C4F7FF",shadows:false);
             }
             if (index is 3 or 5 or 13)
             {
                 Transform optic=Models.Part(weapon,"Scope","barrel",new Vector3(0,.153f,.01f),
                     new Vector3(.087f,index==5?.28f:.19f,.087f),"718692");
                 optic.localRotation=Quaternion.Euler(90,0,0);
-                Models.VisualOnly(Models.Block(weapon,"Optical glass",new Vector3(0,.153f,index==5?.150f:.106f),
-                    .050f,.050f,.018f,"9ED2C5"));
+                Models.DetailBlock(weapon,"Optical glass",new Vector3(0,.153f,index==5?.150f:.106f),
+                    .050f,.050f,.018f,"9ED2C5",shadows:false);
             }
         }
 
         private static void BuildSpecialWeapon(Transform weapon,int index,float length)
         {
             string finish=WeaponFinishes[index];
-            Models.Part(weapon,"Action housing","cowl",new Vector3(0,0,.03f),
+            Models.Detail(weapon,"Action housing","cowl",new Vector3(0,0,.03f),
                 new Vector3(index==17?.20f:.26f,.22f,length*.71f),finish);
             Transform barrel=Models.Part(weapon,"Muzzle","barrel",new Vector3(0,.024f,length*.40f),
                 new Vector3(index==17?.164f:.106f,length*.38f,index==17?.164f:.106f),"405267");
@@ -418,38 +448,56 @@ namespace Zone04
             grip.localRotation=Quaternion.Euler(18,0,0);
             if(index==16)
             {
-                Models.Block(weapon,"Rivet feed",new Vector3(.11f,-.046f,.06f),.13f,.19f,.35f,"68584B");
-                Models.Block(weapon,"Battery",new Vector3(0,-.25f,-.13f),.18f,.12f,.21f,"D6AA54");
-                Models.VisualOnly(Models.Block(weapon,"Feed marking",new Vector3(.16f,-.032f,.13f),.045f,.095f,.143f,"F8DD8F"));
+                Models.DetailBlock(weapon,"Rivet feed",new Vector3(.11f,-.046f,.06f),.13f,.19f,.35f,"68584B");
+                Models.DetailBlock(weapon,"Battery",new Vector3(0,-.25f,-.13f),.18f,.12f,.21f,"D6AA54");
+                Models.DetailBlock(weapon,"Feed marking",new Vector3(.16f,-.032f,.13f),.045f,.095f,.143f,"F8DD8F",shadows:false);
             }
             else if(index==17)
             {
-                Models.Part(weapon,"Break action hinge","grip",new Vector3(0,-.017f,.082f),
+                Models.Detail(weapon,"Break action hinge","grip",new Vector3(0,-.017f,.082f),
                     new Vector3(.25f,.14f,.145f),"BC9A90");
-                Models.Block(weapon,"Rear sight",new Vector3(0,.113f,-.067f),.15f,.068f,.085f,"523F47");
+                Models.DetailBlock(weapon,"Rear sight",new Vector3(0,.113f,-.067f),.15f,.068f,.085f,"523F47");
             }
             else if(index==18)
             {
-                Models.Part(weapon,"Stock","grip",new Vector3(0,-.028f,-.444f),new Vector3(.18f,.225f,.30f),"3F485B");
+                Models.Detail(weapon,"Stock","grip",new Vector3(0,-.028f,-.444f),new Vector3(.18f,.225f,.30f),"3F485B");
                 Transform drum=Models.Part(weapon,"Feed drum","barrel",new Vector3(0,-.20f,.061f),
                     new Vector3(.275f,.195f,.275f),"606C7E");
                 drum.localRotation=Quaternion.Euler(0,0,90);
-                Models.Block(weapon,"Heat shield",new Vector3(0,.095f,.34f),.194f,.112f,.34f,"9CB0B9");
+                Models.DetailBlock(weapon,"Heat shield",new Vector3(0,.095f,.34f),.194f,.112f,.34f,"9CB0B9");
             }
             else if(index==19)
             {
                 for(int side=-1;side<=1;side+=2)
                 {
-                    Models.Block(weapon,"Arc prong",new Vector3(side*.137f,.022f,.37f),.095f,.126f,.44f,"525F79");
+                    Models.DetailBlock(weapon,"Arc prong",new Vector3(side*.137f,.022f,.37f),.095f,.126f,.44f,"525F79");
                     Models.Glow(weapon,"Arc cell",new Vector3(side*.156f,.029f,.385f),new Vector3(.073f,.070f,.28f),"A8DAFF",.54f);
                 }
-                Models.Part(weapon,"Capacitor","cowl",new Vector3(0,-.12f,-.04f),new Vector3(.217f,.20f,.27f),"485B91");
+                Models.Detail(weapon,"Capacitor","cowl",new Vector3(0,-.12f,-.04f),new Vector3(.217f,.20f,.27f),"485B91");
+            }
+            else if(index==20)
+            {
+                Models.Detail(weapon,"Folding stock","grip",new Vector3(0,-.038f,-.31f),new Vector3(.11f,.12f,.24f),"4C5A59");
+                Models.DetailBlock(weapon,"Curved magazine",new Vector3(.006f,-.16f,.072f),.118f,.19f,.127f,"344655");
+                Models.DetailBlock(weapon,"Front sight",new Vector3(0,.115f,.245f),.083f,.06f,.074f,"A4AD88");
+            }
+            else if(index==21)
+            {
+                Transform cylinder=Models.Part(weapon,"Indexing drum","barrel",new Vector3(0,.028f,.068f),
+                    new Vector3(.235f,.219f,.226f),"A8B5BA");
+                cylinder.localRotation=Quaternion.Euler(90,0,0);
+                Models.DetailBlock(weapon,"Front ramp",new Vector3(0,.109f,.299f),.066f,.078f,.115f,"425B6D");
+                Models.Detail(weapon,"Lower grip cap","grip",new Vector3(0,-.255f,-.121f),
+                    new Vector3(.137f,.072f,.165f),"658E93");
             }
             else
             {
-                Models.Part(weapon,"Folding stock","grip",new Vector3(0,-.038f,-.31f),new Vector3(.11f,.12f,.24f),"4C5A59");
-                Models.Block(weapon,"Curved magazine",new Vector3(.006f,-.16f,.072f),.118f,.19f,.127f,"344655");
-                Models.Block(weapon,"Front sight",new Vector3(0,.115f,.245f),.083f,.06f,.074f,"A4AD88");
+                Models.DetailBlock(weapon,"Shoulder stock",new Vector3(0,-.035f,-.458f),.162f,.185f,.29f,"465163");
+                Models.Detail(weapon,"Pulse pack","cowl",new Vector3(0,-.141f,.162f),
+                    new Vector3(.208f,.189f,.28f),"525A7E");
+                for(int side=-1;side<=1;side+=2)
+                    Models.Glow(weapon,"Pulse choke rail",new Vector3(side*.105f,.026f,.405f),
+                        new Vector3(.067f,.058f,.286f),"A6CFFF",.57f);
             }
         }
 

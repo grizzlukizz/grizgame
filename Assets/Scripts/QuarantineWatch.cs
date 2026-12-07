@@ -133,6 +133,7 @@ namespace Zone04
                 : wave>=5 && roll<.22f?EnemyKind.Medic
                 : wave>=3 && roll<.29f?EnemyKind.Spitter
                 : wave>=3 && roll<.37f?EnemyKind.Charger
+                : wave>=3 && roll<.43f?EnemyKind.Leaper
                 : wave>=2 && roll<.49f?EnemyKind.Armored
                 : roll<.72f?EnemyKind.Runner:EnemyKind.Walker;
             Spawn(kind,point);

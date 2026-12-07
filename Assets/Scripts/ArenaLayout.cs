@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Zone04
 {
-    internal enum ArenaPreset { Classic, Freight, Dam }
+    internal enum ArenaPreset { Classic, Freight, Dam, Substation }
 
     internal sealed class ArenaLayout
     {
@@ -43,7 +43,9 @@ namespace Zone04
             ("Freight wagon",7.0f,2.42f,2.45f,"8C6470"), ("Loading dock",5.20f,3.8f,1.14f,"657986"),
             ("Cable drums",4.40f,2.35f,1.56f,"826C59"), ("Weigh station",4.0f,2.78f,2.36f,"468685"),
             ("Pump housing",4.5f,3.0f,2.55f,"4F7884"), ("Flood controls",3.6f,2.7f,2.15f,"566F88"),
-            ("Spillway divider",5.3f,1.35f,1.02f,"789AA8"), ("Service tower",3.4f,3.0f,2.80f,"7D8077")
+            ("Spillway divider",5.3f,1.35f,1.02f,"789AA8"), ("Service tower",3.4f,3.0f,2.80f,"7D8077"),
+            ("Power transformer",4.4f,2.7f,2.25f,"685F4F"), ("Switchgear shed",4.35f,3.2f,2.4f,"656B79"),
+            ("Cable cabinet",3.5f,1.65f,1.75f,"687E7C"), ("Service crane",4.25f,2.6f,1.57f,"87684D")
         };
 
         internal static readonly (string Ground,string Road,string Plaza,string Stripe)[] Palettes = {
@@ -52,7 +54,8 @@ namespace Zone04
             ("9F8460","706779","C2A888","FFE1A2"),
             ("707C9B","5D6488","8696B6","DDE8FD"),
             ("829C65","566B6F","B9B692","F5DA9C"),
-            ("4E656E","40566B","637E89","C1D3D7")
+            ("4E656E","40566B","637E89","C1D3D7"),
+            ("766F55","4D5560","959483","E3C684")
         };
 
         private static readonly string[] Schemes = {
@@ -76,6 +79,25 @@ namespace Zone04
         {
             Seed=seed;
             Preset=preset;
+            if(preset==ArenaPreset.Substation)
+            {
+                Name="Подстанция «Север»";
+                Palette=6;
+                RoadWidth=5.45f;
+                Vertical=new[]{-31f,-17f,17f,31f};
+                Horizontal=new[]{-28f,0,28};
+                Covers.AddRange(new[]{
+                    new Cover(-24,17,28,true),new Cover(-24,-17,29,false),new Cover(24,16,29,false),new Cover(24,-17,28,true),
+                    new Cover(-8,23,30,false),new Cover(8,23,30,true),new Cover(-7,-20,28,false),new Cover(8,-20,31,false),
+                    new Cover(-38,14,31,true),new Cover(37,13,28,true),new Cover(-37,-16,30,false),new Cover(37,-16,31,false),
+                    new Cover(-23,34,29,true),new Cover(23,-36,29,true),new Cover(10,38,27,false),new Cover(-10,-36,19,true),
+                    new Cover(-10,36,14,false),new Cover(36,36,7,false),new Cover(-35,-37,6,false),new Cover(11,-38,17,false)
+                });
+                Caches.AddRange(new (float,float,int,int,int)[]{
+                    (-23,-1,38,0,0),(23,1,18,24,0),(-39,34,16,0,230),(4,39,42,0,0),(3,-33,36,27,0),(40,32,14,17,160)
+                });
+                return;
+            }
             if(preset==ArenaPreset.Dam)
             {
                 Name="Дамба Маяка";

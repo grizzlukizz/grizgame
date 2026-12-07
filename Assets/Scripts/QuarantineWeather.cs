@@ -15,7 +15,7 @@ namespace Zone04
         private static readonly Color NightAmbient=Models.Tint("667F9E");
         private static readonly Color RainShade=Models.Tint("394B65");
         private static readonly Color FogShade=Models.Tint("8393A9");
-        private static readonly int[] StartingTimes={510,560,985,1070,590,440};
+        private static readonly int[] StartingTimes={510,560,985,1070,590,440,1010};
         private WeatherFrame weather;
         private Material weatherMaterial;
         private AudioSource rainfall;

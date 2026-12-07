@@ -33,10 +33,10 @@ namespace Zone04
             if(HasFieldPoint)
             {
                 fieldMarker=Models.Node(arenaContents,"Field contract",World(fieldPoint));
-                Models.VisualOnly(Models.Block(fieldMarker,"Landing marker",new Vector3(0,.045f,0),
-                    1.35f,.10f,1.20f,"53AD84"));
-                Models.Block(fieldMarker,"Field equipment",new Vector3(0,.36f,0),.58f,.58f,.52f,"687E7C");
-                Models.VisualOnly(Models.Block(fieldMarker,"Signal",new Vector3(0,.69f,0),.49f,.10f,.44f,"94EBAA"));
+                Models.DetailBlock(fieldMarker,"Landing marker",new Vector3(0,.045f,0),
+                    1.35f,.10f,1.20f,"53AD84",shadows:false);
+                Models.DetailBlock(fieldMarker,"Field equipment",new Vector3(0,.36f,0),.58f,.58f,.52f,"687E7C");
+                Models.DetailBlock(fieldMarker,"Signal",new Vector3(0,.69f,0),.49f,.10f,.44f,"94EBAA",shadows:false);
                 if(kind is ContractKind.Relay or ContractKind.QuietPost)
                     BuildGroundRing(fieldMarker,FieldContract.RelayRadius,20,"94EBAA","477D69");
                 else if(kind==ContractKind.Containment)
